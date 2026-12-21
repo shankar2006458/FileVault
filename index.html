@@ -1,0 +1,3117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f8fafc">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="FileVault">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>FileVault — Your personal document space</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: { sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'] },
+        boxShadow: {
+          'xs': '0 1px 2px 0 rgb(15 23 42 / 0.05)',
+          'sm': '0 1px 3px 0 rgb(15 23 42 / 0.07), 0 1px 2px -1px rgb(15 23 42 / 0.07)',
+          'sheet': '0 -10px 44px -10px rgb(15 23 42 / 0.20)',
+          'lg2': '0 10px 30px -10px rgb(15 23 42 / 0.25)'
+        }
+      }
+    }
+  };
+</script>
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+<style>
+  html { -webkit-tap-highlight-color: transparent; }
+  body { overscroll-behavior-y: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+  @keyframes screenIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: none; }
+  }
+  .screen-in { animation: screenIn .2s ease-out; }
+
+  @keyframes popIn {
+    0%   { transform: scale(1); }
+    45%  { transform: scale(1.28); }
+    100% { transform: scale(1); }
+  }
+  .pop { animation: popIn .28s cubic-bezier(.34,1.56,.64,1); }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { animation: spin .8s linear infinite; }
+
+  input, select, textarea { font-family: inherit; }
+  select { -webkit-appearance: none; appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; padding-right: 30px;
+  }
+  .fill-current { fill: currentColor; }
+
+  .cat-card.reorder-active { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+  .cat-card.dragging {
+    z-index: 50;
+    box-shadow: 0 16px 36px -10px rgba(15, 23, 42, 0.30), 0 4px 10px -4px rgba(15, 23, 42, 0.15);
+    border-color: #94a3b8;
+    cursor: grabbing;
+  }
+  .cat-placeholder {
+    border-radius: 1rem;
+    border: 1.5px dashed #cbd5e1;
+    background-color: rgba(241, 245, 249, 0.6);
+    pointer-events: none;
+  }
+</style>
+</head>
+
+<body class="font-sans bg-slate-50 text-slate-900 antialiased selection:bg-slate-900 selection:text-white">
+
+<!-- ============ APP SHELL ============ -->
+<div id="app" class="mx-auto w-full max-w-md md:max-w-2xl min-h-screen pb-32">
+  <section class="screen" data-screen="home"></section>
+  <section class="screen hidden" data-screen="files"></section>
+  <section class="screen hidden" data-screen="categories"></section>
+  <section class="screen hidden" data-screen="favourites"></section>
+</div>
+
+<!-- ============ FAB ============ -->
+<div id="fabWrap" class="fixed inset-x-0 bottom-[84px] z-30 pointer-events-none">
+  <div class="mx-auto max-w-md md:max-w-2xl px-4 flex justify-end">
+    <button id="fab" data-action="open-add"
+      class="pointer-events-auto w-14 h-14 rounded-2xl bg-slate-900 text-white shadow-lg2 flex items-center justify-center active:scale-95 transition hover:bg-slate-800">
+      <i data-lucide="plus" class="w-6 h-6"></i>
+    </button>
+  </div>
+</div>
+
+<!-- ============ BOTTOM NAV ============ -->
+<nav id="bottomNav" class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]">
+  <div class="mx-auto max-w-md md:max-w-2xl grid grid-cols-4">
+    <button data-action="nav" data-nav="home" class="relative h-16 flex flex-col items-center justify-center gap-1 text-slate-400 transition-colors">
+      <span class="nav-bar absolute top-0 h-[2px] w-9 rounded-full bg-slate-900 opacity-0 transition-opacity"></span>
+      <i data-lucide="home" class="w-5 h-5"></i>
+      <span class="text-[10.5px] font-medium tracking-tight">Home</span>
+    </button>
+    <button data-action="nav" data-nav="files" class="relative h-16 flex flex-col items-center justify-center gap-1 text-slate-400 transition-colors">
+      <span class="nav-bar absolute top-0 h-[2px] w-9 rounded-full bg-slate-900 opacity-0 transition-opacity"></span>
+      <i data-lucide="files" class="w-5 h-5"></i>
+      <span class="text-[10.5px] font-medium tracking-tight">Files</span>
+    </button>
+    <button data-action="nav" data-nav="categories" class="relative h-16 flex flex-col items-center justify-center gap-1 text-slate-400 transition-colors">
+      <span class="nav-bar absolute top-0 h-[2px] w-9 rounded-full bg-slate-900 opacity-0 transition-opacity"></span>
+      <i data-lucide="folder" class="w-5 h-5"></i>
+      <span class="text-[10.5px] font-medium tracking-tight">Categories</span>
+    </button>
+    <button data-action="nav" data-nav="favourites" class="relative h-16 flex flex-col items-center justify-center gap-1 text-slate-400 transition-colors">
+      <span class="nav-bar absolute top-0 h-[2px] w-9 rounded-full bg-slate-900 opacity-0 transition-opacity"></span>
+      <i data-lucide="star" class="w-5 h-5"></i>
+      <span class="text-[10.5px] font-medium tracking-tight">Favourites</span>
+    </button>
+  </div>
+</nav>
+
+<!-- ============ ADD FILE SHEET ============ -->
+<div id="addSheet" class="fixed inset-0 z-[60] hidden">
+  <div class="absolute inset-0 bg-slate-900/40" data-action="close-add"></div>
+  <div id="addPanel"
+       class="absolute inset-x-0 bottom-0 mx-auto w-full max-w-md md:max-w-2xl bg-white rounded-t-2xl shadow-sheet flex flex-col max-h-[92vh] translate-y-full transition-transform duration-300 ease-out">
+    <div class="flex items-center justify-between px-4 pt-4 pb-3 border-b border-slate-100 shrink-0">
+      <div>
+        <h2 class="text-[15px] font-semibold text-slate-900">Add Files</h2>
+        <p class="text-[11.5px] text-slate-500 mt-0.5">Stored only on this device</p>
+      </div>
+      <button data-action="close-add" class="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 active:scale-95 transition">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <div class="overflow-y-auto px-4 py-4 flex-1">
+      <div id="addDrop" class="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 px-4 py-7 text-center transition-colors">
+        <div class="w-11 h-11 mx-auto rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-xs">
+          <i data-lucide="upload" class="w-5 h-5 text-slate-500"></i>
+        </div>
+        <p class="mt-3 text-[13.5px] font-medium text-slate-800">Select a file from your device</p>
+        <p class="mt-1 text-[11.5px] text-slate-500 leading-relaxed">PDF, Excel, Word, Images and other file formats</p>
+        <button data-action="browse"
+          class="mt-3.5 inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-slate-900 text-white text-[13px] font-medium active:scale-95 transition shadow-sm">
+          <i data-lucide="folder-open" class="w-4 h-4"></i> Browse Files
+        </button>
+      </div>
+      <input id="fileInput" type="file" multiple class="hidden">
+      <div id="pendingList" class="mt-4 space-y-3"></div>
+    </div>
+
+    <div id="addFooter" class="px-4 py-3 border-t border-slate-100 hidden shrink-0">
+      <button data-action="save-files" id="saveBtn"
+        class="w-full h-11 rounded-xl bg-slate-900 text-white text-[13.5px] font-medium active:scale-[0.99] transition shadow-sm flex items-center justify-center gap-2">
+        <i data-lucide="check" class="w-4 h-4"></i>
+        <span id="saveLabel">Save Files</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ FILE DETAILS MODAL ============ -->
+<div id="detailModal" class="fixed inset-0 z-[75] hidden">
+  <div class="absolute inset-0 bg-slate-900/40" data-action="close-detail"></div>
+  <div id="detailPanel"
+       class="absolute inset-x-0 bottom-0 mx-auto w-full max-w-md md:max-w-2xl bg-white rounded-t-2xl shadow-sheet max-h-[92vh] overflow-y-auto translate-y-full transition-transform duration-300 ease-out"></div>
+</div>
+
+<!-- ============ ACTION SHEET ============ -->
+<div id="sheetModal" class="fixed inset-0 z-[70] hidden">
+  <div id="sheetBackdrop" class="absolute inset-0 bg-slate-900/40 opacity-0 transition-opacity duration-200 ease-out" data-action="close-sheet"></div>
+  <div id="sheetPanel" class="absolute inset-x-0 bottom-0 mx-auto w-full max-w-md md:max-w-2xl bg-white rounded-t-2xl p-3 pb-5 shadow-sheet translate-y-full transition-transform duration-300 ease-out">
+    <p id="sheetTitle" class="px-2 pt-1 pb-2 text-[11.5px] text-slate-500 truncate"></p>
+    <div id="sheetItems" class="space-y-0.5"></div>
+    <button data-action="close-sheet" class="mt-2 w-full h-11 rounded-xl bg-slate-100 text-slate-700 text-[13px] font-medium active:scale-[0.99] transition">Cancel</button>
+  </div>
+</div>
+
+<!-- ============ SETTINGS MODAL ============ -->
+<div id="settingsModal" class="fixed inset-0 z-[65] hidden">
+  <div class="absolute inset-0 bg-slate-900/40" data-action="close-settings"></div>
+  <div id="settingsPanel"
+       class="absolute inset-x-0 bottom-0 mx-auto w-full max-w-md md:max-w-2xl bg-white rounded-t-2xl shadow-sheet max-h-[92vh] overflow-y-auto translate-y-full transition-transform duration-300 ease-out"></div>
+</div>
+
+<!-- ============ PREVIEW MODAL ============ -->
+<div id="previewModal" class="fixed inset-0 z-[80] hidden">
+  <div id="previewBackdrop" class="absolute inset-0 bg-slate-900/85 opacity-0 transition-opacity duration-200" data-action="close-preview"></div>
+  <div class="absolute inset-0 flex items-center justify-center p-4 pointer-events-none">
+    <div id="previewPanel" class="pointer-events-auto w-full max-w-lg max-h-[86vh] bg-white rounded-2xl overflow-hidden flex flex-col shadow-lg2 opacity-0 scale-95 transition-all duration-200">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-100 shrink-0">
+        <p id="previewTitle" class="text-[13px] font-medium text-slate-800 truncate"></p>
+        <button data-action="close-preview" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 active:scale-95 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="previewBody" class="flex-1 overflow-auto bg-slate-50"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ DIALOG ============ -->
+<div id="dialogModal" class="fixed inset-0 z-[85] hidden items-center justify-center p-5">
+  <div id="dialogBackdrop" class="absolute inset-0 bg-slate-900/45 opacity-0 transition-opacity duration-200"></div>
+  <div id="dialogPanel" class="relative w-full max-w-xs rounded-2xl bg-white p-4 shadow-lg2 opacity-0 scale-95 transition-all duration-200">
+    <h3 id="dialogTitle" class="text-[14px] font-semibold text-slate-900"></h3>
+    <p id="dialogMessage" class="mt-1.5 text-[12.5px] text-slate-500 leading-relaxed"></p>
+    <div id="dialogBody" class="mt-3"></div>
+    <div class="mt-4 flex gap-2">
+      <button id="dialogCancel" class="flex-1 h-10 rounded-xl text-[13px] font-medium bg-white border border-slate-200 text-slate-700 active:scale-[0.98] transition">Cancel</button>
+      <button id="dialogOk" class="flex-1 h-10 rounded-xl text-[13px] font-medium bg-slate-900 text-white active:scale-[0.98] transition">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ SELECTION BAR ============ -->
+<div id="selectBar" class="fixed inset-x-0 bottom-16 z-40 hidden">
+  <div class="mx-auto max-w-md md:max-w-2xl px-4 pb-3">
+    <div class="rounded-xl bg-slate-900 text-white px-3 py-2.5 flex items-center justify-between shadow-lg2">
+      <span id="selectCount" class="text-[12.5px] font-medium">0 selected</span>
+      <div class="flex gap-2">
+        <button data-action="cancel-select" class="h-8 px-3 rounded-lg bg-white/10 text-[12px] font-medium active:scale-95 transition">Cancel</button>
+        <button data-action="delete-selected" class="h-8 px-3 rounded-lg bg-red-600 text-[12px] font-medium active:scale-95 transition">Delete</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ INSTALL BANNER ============ -->
+<div id="installBanner" class="fixed inset-x-0 bottom-[148px] z-[45] hidden px-4 pointer-events-none">
+  <div class="mx-auto max-w-md md:max-w-2xl">
+    <div class="pointer-events-auto rounded-2xl bg-slate-900 text-white shadow-lg2 p-3.5 flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+        <i data-lucide="download" class="w-5 h-5"></i>
+      </div>
+      <div class="min-w-0 flex-1">
+        <p class="text-[13px] font-semibold leading-tight">Install FileVault</p>
+        <p id="installSubtitle" class="text-[11px] text-white/60 leading-tight mt-0.5">Faster access, works offline</p>
+      </div>
+      <button data-action="install-dismiss" aria-label="Dismiss"
+              class="w-8 h-8 rounded-lg flex items-center justify-center text-white/60 active:scale-90 transition shrink-0">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+      <button id="installAcceptBtn" data-action="install-accept"
+              class="h-9 px-3.5 rounded-lg bg-white text-slate-900 text-[12.5px] font-semibold active:scale-95 transition shrink-0">
+        Install
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ TOAST ============ -->
+<div id="toast"
+     class="fixed left-1/2 -translate-x-1/2 bottom-[104px] z-[90] flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900 text-white text-[12.5px] font-medium shadow-lg2 opacity-0 translate-y-2 transition-all duration-200 pointer-events-none max-w-[90vw]"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============================================================
+     CONSTANTS
+     ============================================================ */
+  const DB_NAME = 'filevault-db';
+  const DB_VERSION = 1;
+
+  const DEFAULT_CATEGORIES = [
+    { id: 'personal',  name: 'Personal',           icon: 'user',           isDefault: true },
+    { id: 'identity',  name: 'Identity Documents', icon: 'badge-check',    isDefault: true },
+    { id: 'education', name: 'Education',          icon: 'graduation-cap', isDefault: true },
+    { id: 'financial', name: 'Financial',          icon: 'wallet',         isDefault: true },
+    { id: 'work',      name: 'Work',               icon: 'briefcase',      isDefault: true },
+    { id: 'others',    name: 'Others',             icon: 'folder',         isDefault: true }
+  ];
+
+  const EXT_KIND = {
+    pdf: 'pdf',
+    xls: 'excel', xlsx: 'excel', xlsm: 'excel', xlsb: 'excel', csv: 'excel', ods: 'excel',
+    doc: 'word', docx: 'word', rtf: 'word', odt: 'word',
+    txt: 'text', md: 'text', log: 'text', json: 'text', xml: 'text',
+    png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image',
+    bmp: 'image', svg: 'image', heic: 'image', avif: 'image', ico: 'image'
+  };
+
+  const KIND_STYLE = {
+    pdf:   { icon: 'file-text',        color: '#dc2626', bg: '#fef2f2' },
+    excel: { icon: 'file-spreadsheet', color: '#15803d', bg: '#f0fdf4' },
+    word:  { icon: 'file-text',        color: '#1d4ed8', bg: '#eff6ff' },
+    image: { icon: 'file-image',       color: '#7c3aed', bg: '#f5f3ff' },
+    text:  { icon: 'file-text',        color: '#475569', bg: '#f1f5f9' },
+    other: { icon: 'file',             color: '#64748b', bg: '#f1f5f9' }
+  };
+
+  const SORTERS = {
+    recent:   (a, b) => (b.uploadedAt || 0) - (a.uploadedAt || 0),
+    nameAsc:  (a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }),
+    nameDesc: (a, b) => String(b.name).localeCompare(String(a.name), undefined, { sensitivity: 'base' }),
+    sizeDesc: (a, b) => (b.size || 0) - (a.size || 0),
+    sizeAsc:  (a, b) => (a.size || 0) - (b.size || 0)
+  };
+
+  const SORT_LABELS = {
+    recent:   'Recently Added',
+    nameAsc:  'Name: A to Z',
+    nameDesc: 'Name: Z to A',
+    sizeDesc: 'Largest First',
+    sizeAsc:  'Smallest First'
+  };
+
+  /* ============================================================
+     SMALL UTILITIES
+     ============================================================ */
+  const $  = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+  function uid(prefix) {
+    return (prefix || 'f') + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+  function lsGet(key, fallback) {
+    try { const v = localStorage.getItem(key); return v === null ? fallback : v; }
+    catch (e) { return fallback; }
+  }
+  function lsSet(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* ignore */ }
+  }
+  function formatBytes(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + ' B';
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let i = -1, v = n;
+    do { v /= 1024; i++; } while (v >= 1024 && i < units.length - 1);
+    return (v < 10 ? v.toFixed(1) : Math.round(v)) + ' ' + units[i];
+  }
+  function formatDate(ts) {
+    if (!ts) return '—';
+    const d = new Date(ts), now = new Date();
+    if (d.toDateString() === now.toDateString()) return 'Today';
+    const yest = new Date(now.getTime() - 86400000);
+    if (d.toDateString() === yest.toDateString()) return 'Yesterday';
+    const opts = d.getFullYear() === now.getFullYear()
+      ? { month: 'short', day: 'numeric' }
+      : { month: 'short', day: 'numeric', year: 'numeric' };
+    return d.toLocaleDateString(undefined, opts);
+  }
+  function formatDateTime(ts) {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) +
+           ' · ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  }
+  function extOf(name) {
+    const m = /\.([A-Za-z0-9]{1,12})$/.exec(String(name || ''));
+    return m ? m[1].toLowerCase() : '';
+  }
+  function kindOf(file) {
+    const ext = (file.ext || extOf(file.name) || '').toLowerCase();
+    if (EXT_KIND[ext]) return EXT_KIND[ext];
+    const t = String(file.type || '').toLowerCase();
+    if (t.indexOf('pdf') !== -1) return 'pdf';
+    if (t.indexOf('image') !== -1) return 'image';
+    if (t.indexOf('spreadsheet') !== -1 || t.indexOf('excel') !== -1 || t.indexOf('csv') !== -1) return 'excel';
+    if (t.indexOf('word') !== -1 || t.indexOf('opendocument.text') !== -1) return 'word';
+    if (t.indexOf('text/') === 0) return 'text';
+    return 'other';
+  }
+  function fullFileName(f) {
+    const ext = (f.ext || extOf(f.name) || '').toLowerCase();
+    if (!ext) return f.name;
+    if (String(f.name).toLowerCase().endsWith('.' + ext)) return f.name;
+    return f.name + '.' + ext;
+  }
+  function refreshIcons() {
+    try { if (window.lucide && lucide.createIcons) lucide.createIcons(); } catch (e) { /* ignore */ }
+  }
+  function twoFrames(fn) {
+    requestAnimationFrame(() => requestAnimationFrame(fn));
+  }
+
+  function isStandalonePWA() {
+    return window.matchMedia('(display-mode: standalone)').matches ||
+           window.matchMedia('(display-mode: fullscreen)').matches ||
+           window.matchMedia('(display-mode: minimal-ui)').matches ||
+           navigator.standalone === true;
+  }
+
+  function resolveMime(file) {
+    if (file.type) return file.type;
+    const ext = (file.ext || extOf(file.name) || '').toLowerCase();
+    const MIME = {
+      pdf: 'application/pdf',
+      doc: 'application/msword',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      xls: 'application/vnd.ms-excel',
+      xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      ppt: 'application/vnd.ms-powerpoint',
+      pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      csv: 'text/csv',
+      txt: 'text/plain',
+      zip: 'application/zip',
+      rar: 'application/vnd.rar',
+      '7z': 'application/x-7z-compressed',
+      mp3: 'audio/mpeg',
+      mp4: 'video/mp4',
+      mov: 'video/quicktime'
+    };
+    return MIME[ext] || 'application/octet-stream';
+  }
+
+  function updateBodyLock() {
+    const ids = ['addSheet', 'detailModal', 'sheetModal', 'settingsModal', 'previewModal', 'dialogModal'];
+    const anyOpen = ids.some(id => {
+      const el = document.getElementById(id);
+      return el && !el.classList.contains('hidden');
+    });
+    const body = document.body;
+    const html = document.documentElement;
+    const fab  = document.getElementById('fabWrap');
+    const nav  = document.getElementById('bottomNav');
+
+    if (anyOpen) {
+      if (body.style.overflow !== 'hidden') {
+        const sbW = window.innerWidth - html.clientWidth;
+        html.style.overflow = 'hidden';
+        body.style.overflow = 'hidden';
+        if (sbW > 0) {
+          body.style.paddingRight = sbW + 'px';
+          if (fab) fab.style.paddingRight = sbW + 'px';
+          if (nav) nav.style.paddingRight = sbW + 'px';
+        }
+      }
+    } else {
+      if (body.style.overflow === 'hidden') {
+        html.style.overflow = '';
+        body.style.overflow = '';
+        body.style.paddingRight = '';
+        if (fab) fab.style.paddingRight = '';
+        if (nav) nav.style.paddingRight = '';
+      }
+    }
+  }
+
+  /* ============================================================
+     INDEXEDDB LAYER
+     ============================================================ */
+  let db = null;
+
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      if (!('indexedDB' in window)) {
+        reject(new Error('IndexedDB is not supported in this browser.'));
+        return;
+      }
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const d = e.target.result;
+        if (!d.objectStoreNames.contains('files')) {
+          const s = d.createObjectStore('files', { keyPath: 'id' });
+          s.createIndex('categoryId', 'categoryId', { unique: false });
+          s.createIndex('uploadedAt', 'uploadedAt', { unique: false });
+        }
+        if (!d.objectStoreNames.contains('categories')) {
+          d.createObjectStore('categories', { keyPath: 'id' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('Unable to open database.'));
+      req.onblocked = () => reject(new Error('Database is blocked by another tab.'));
+    });
+  }
+
+  function rq(request) {
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+  function os(name, mode) {
+    return db.transaction(name, mode || 'readonly').objectStore(name);
+  }
+
+  const Files = {
+    all:   () => rq(os('files').getAll()),
+    get:   (id) => rq(os('files').get(id)),
+    put:   (rec) => rq(os('files', 'readwrite').put(rec)),
+    del:   (id) => rq(os('files', 'readwrite').delete(id)),
+    clear: () => rq(os('files', 'readwrite').clear())
+  };
+
+  const Categories = {
+    all:   () => rq(os('categories').getAll()),
+    put:   (rec) => rq(os('categories', 'readwrite').put(rec)),
+    del:   (id) => rq(os('categories', 'readwrite').delete(id)),
+    clear: () => rq(os('categories', 'readwrite').clear())
+  };
+
+  /* ============================================================
+     APPLICATION STATE
+     ============================================================ */
+  const state = {
+    files: [],
+    categories: [],
+    screen: 'home',
+    filesView: lsGet('fv_view', 'list') === 'grid' ? 'grid' : 'list',
+    filesSort: lsGet('fv_sort', 'recent'),
+    favSort: lsGet('fv_fav_sort', 'recent'),
+    filesKind: 'all',
+    filesCategory: null,
+    filesQuery: '',
+    favQuery: '',
+    selectionMode: false,
+    selection: new Set(),
+    reorderMode: false,
+    storage: { quota: 0, usage: 0, persisted: false }
+  };
+
+  let catDrag = null;
+  let rafPending = false;
+  let suppressNextClick = false;
+
+  let pendingFiles = [];
+  let currentDetailId = null;
+  let previewURL = null;
+  let toastTimer = null;
+  let sheetTimer = null;
+  let dialogTimer = null;
+  let detailTimer = null;
+  let settingsTimer = null;
+  let previewTimer = null;
+  let deferredInstallPrompt = null;
+  const INSTALL_DISMISS_KEY = 'fv_install_dismissed';
+  const INSTALL_DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
+  let animScreen = null;
+  let sheetActions = [];
+
+  /* ============================================================
+     DATA HELPERS
+     ============================================================ */
+  function sortedCategories() {
+    const defaults = DEFAULT_CATEGORIES.map(c => c.id);
+    const eff = (cat) => {
+      if (typeof cat.order === 'number') return cat.order;
+      const di = defaults.indexOf(cat.id);
+      return di !== -1 ? di : 1000000;
+    };
+    return state.categories.slice().sort((a, b) => {
+      const ao = eff(a), bo = eff(b);
+      if (ao !== bo) return ao - bo;
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+  }
+
+  function nextCategoryOrder() {
+    const defaults = DEFAULT_CATEGORIES.map(c => c.id);
+    let max = -1;
+    state.categories.forEach(c => {
+      const e = typeof c.order === 'number'
+        ? c.order
+        : (defaults.indexOf(c.id) !== -1 ? defaults.indexOf(c.id) : 1000000);
+      if (e > max) max = e;
+    });
+    return max + 1;
+  }
+  function categoryName(id) {
+    const c = state.categories.find(x => x.id === id);
+    return c ? c.name : 'Others';
+  }
+  function categoryIcon(id) {
+    const c = state.categories.find(x => x.id === id);
+    return c ? (c.icon || 'folder') : 'folder';
+  }
+  function categoryOptions(selectedId) {
+    return sortedCategories().map(c =>
+      `<option value="${esc(c.id)}" ${c.id === selectedId ? 'selected' : ''}>${esc(c.name)}</option>`
+    ).join('');
+  }
+  function filesInCategory(id) {
+    return state.files.filter(f => f.categoryId === id).length;
+  }
+
+  async function refreshData() {
+    const [files, cats] = await Promise.all([Files.all(), Categories.all()]);
+    state.files = files.map(f => {
+      const meta = {};
+      for (const k in f) { if (k !== 'blob') meta[k] = f[k]; }
+      return meta;
+    });
+    state.categories = cats;
+  }
+
+  async function refreshStorageEstimate() {
+    try {
+      if (navigator.storage && navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        state.storage.quota = est.quota || 0;
+        state.storage.usage = est.usage || 0;
+      }
+      if (navigator.storage && navigator.storage.persisted) {
+        state.storage.persisted = await navigator.storage.persisted();
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  async function seedCategories() {
+    const existing = await Categories.all();
+    if (existing.length) return;
+    const now = Date.now();
+    for (let i = 0; i < DEFAULT_CATEGORIES.length; i++) {
+      const c = DEFAULT_CATEGORIES[i];
+      await Categories.put({ id: c.id, name: c.name, icon: c.icon, isDefault: true, createdAt: now, order: i });
+    }
+  }
+
+  /* ============================================================
+     TOAST
+     ============================================================ */
+  function toast(message, type) {
+    const el = $('#toast');
+    const icon = type === 'error' ? 'alert-circle' : 'check-circle-2';
+    el.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4 shrink-0"></i><span class="truncate">${esc(message)}</span>`;
+    el.classList.remove('opacity-0', 'translate-y-2', 'pointer-events-none');
+    refreshIcons();
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.classList.add('opacity-0', 'translate-y-2', 'pointer-events-none');
+    }, 2400);
+  }
+
+  /* ============================================================
+     GENERIC DIALOG
+     ============================================================ */
+  function openDialog(opts) {
+    opts = opts || {};
+    return new Promise(resolve => {
+      const modal = $('#dialogModal');
+      const panel = $('#dialogPanel');
+      const backdrop = $('#dialogBackdrop');
+      $('#dialogTitle').textContent = opts.title || '';
+      const msg = $('#dialogMessage');
+      if (opts.message) { msg.textContent = opts.message; msg.classList.remove('hidden'); }
+      else { msg.classList.add('hidden'); msg.textContent = ''; }
+      $('#dialogBody').innerHTML = opts.body || '';
+
+      const okBtn = $('#dialogOk');
+      const cancelBtn = $('#dialogCancel');
+      okBtn.textContent = opts.confirmLabel || 'Confirm';
+      cancelBtn.textContent = opts.cancelLabel || 'Cancel';
+      okBtn.className = 'flex-1 h-10 rounded-xl text-[13px] font-medium active:scale-[0.98] transition ' +
+        (opts.danger ? 'bg-red-600 text-white' : 'bg-slate-900 text-white');
+
+      clearTimeout(dialogTimer);
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      refreshIcons();
+      twoFrames(() => {
+        panel.classList.remove('opacity-0', 'scale-95');
+        backdrop.classList.remove('opacity-0');
+      });
+      updateBodyLock();
+
+      function finish(value) {
+        okBtn.onclick = null;
+        cancelBtn.onclick = null;
+        backdrop.onclick = null;
+        panel.classList.add('opacity-0', 'scale-95');
+        backdrop.classList.add('opacity-0');
+        clearTimeout(dialogTimer);
+        dialogTimer = setTimeout(() => {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+          updateBodyLock();
+        }, 210);
+        resolve(value);
+      }
+
+      okBtn.onclick = () => {
+        const fields = $$('[data-dialog-field]', modal);
+        if (!fields.length) return finish(true);
+        const out = {};
+        fields.forEach(f => { out[f.dataset.dialogField] = f.value; });
+        finish(out);
+      };
+      cancelBtn.onclick = () => finish(null);
+      backdrop.onclick = () => finish(null);
+
+      const first = modal.querySelector('[data-dialog-field]');
+      if (first) setTimeout(() => {
+        try { first.focus(); if (first.select) first.select(); } catch (e) {}
+      }, 90);
+    });
+  }
+
+  /* ============================================================
+     FILE-ITEM TEMPLATES
+     ============================================================ */
+  function fileRowHTML(f) {
+    const kind = kindOf(f);
+    const st = KIND_STYLE[kind];
+    const selected = state.selection.has(f.id);
+    const selectable = state.selectionMode;
+    return `
+      <div data-action="file-tap" data-file-id="${esc(f.id)}"
+           class="group flex items-center gap-3 px-3.5 py-3 transition active:bg-slate-50
+                  ${selected ? 'bg-slate-900/[0.03]' : ''}">
+        ${selectable ? `
+          <div class="w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center shrink-0 transition
+                      ${selected ? 'bg-slate-900 border-slate-900' : 'border-slate-300 bg-white'}">
+            ${selected ? '<i data-lucide="check" class="w-3 h-3 text-white"></i>' : ''}
+          </div>` : ''}
+        <div class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style="background:${st.bg}">
+          <i data-lucide="${st.icon}" class="w-[19px] h-[19px]" style="color:${st.color}"></i>
+        </div>
+        <div class="min-w-0 flex-1">
+          <p class="text-[13.5px] font-medium text-slate-800 truncate leading-tight">
+            ${esc(f.name)}${f.ext ? `<span class="text-slate-400 font-normal">.${esc(f.ext)}</span>` : ''}
+          </p>
+          <p class="text-[11.5px] text-slate-500 truncate mt-1 tabular-nums">
+            ${esc(categoryName(f.categoryId))} · ${formatBytes(f.size)} · ${formatDate(f.uploadedAt)}
+          </p>
+        </div>
+        ${selectable ? '' : `
+          <button data-action="toggle-fav" data-id="${esc(f.id)}" aria-label="Favourite"
+                  class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 active:scale-90 transition">
+            <i data-lucide="star" class="w-4 h-4 ${f.favourite ? 'text-amber-500 fill-current' : 'text-slate-300'}"></i>
+          </button>
+          <button data-action="file-menu" data-id="${esc(f.id)}" aria-label="More actions"
+                  class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-slate-400 active:scale-90 transition">
+            <i data-lucide="more-vertical" class="w-4 h-4"></i>
+          </button>`}
+      </div>`;
+  }
+
+  function fileCardHTML(f) {
+    const kind = kindOf(f);
+    const st = KIND_STYLE[kind];
+    const selected = state.selection.has(f.id);
+    return `
+      <div data-action="file-tap" data-file-id="${esc(f.id)}"
+           class="rounded-2xl bg-white border p-3.5 shadow-xs transition active:scale-[0.98]
+                  ${selected ? 'border-slate-900 ring-2 ring-slate-900/10' : 'border-slate-200/80'}">
+        <div class="flex items-start justify-between gap-2">
+          <div class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style="background:${st.bg}">
+            <i data-lucide="${st.icon}" class="w-[19px] h-[19px]" style="color:${st.color}"></i>
+          </div>
+          ${state.selectionMode ? `
+            <div class="w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center shrink-0
+                        ${selected ? 'bg-slate-900 border-slate-900' : 'border-slate-300 bg-white'}">
+              ${selected ? '<i data-lucide="check" class="w-3 h-3 text-white"></i>' : ''}
+            </div>` : `
+            <button data-action="toggle-fav" data-id="${esc(f.id)}" aria-label="Favourite"
+                    class="w-8 h-8 -mt-1 -mr-1 rounded-xl flex items-center justify-center active:scale-90 transition">
+              <i data-lucide="star" class="w-4 h-4 ${f.favourite ? 'text-amber-500 fill-current' : 'text-slate-300'}"></i>
+            </button>`}
+        </div>
+        <p class="mt-3 text-[12.5px] font-medium text-slate-800 truncate leading-tight">
+          ${esc(f.name)}${f.ext ? `<span class="text-slate-400 font-normal">.${esc(f.ext)}</span>` : ''}
+        </p>
+        <p class="text-[11px] text-slate-500 mt-1 truncate">${esc(categoryName(f.categoryId))}</p>
+        <p class="text-[10.5px] text-slate-400 mt-0.5 tabular-nums">${formatBytes(f.size)} · ${formatDate(f.uploadedAt)}</p>
+      </div>`;
+  }
+
+  function emptyStateHTML(icon, title, text, actionLabel, actionName) {
+    return `
+      <div class="px-6 py-16 text-center">
+        <div class="w-14 h-14 mx-auto rounded-2xl bg-slate-100 flex items-center justify-center">
+          <i data-lucide="${icon}" class="w-6 h-6 text-slate-400"></i>
+        </div>
+        <p class="mt-4 text-[14px] font-medium text-slate-800">${esc(title)}</p>
+        <p class="mt-1.5 text-[12.5px] text-slate-500 leading-relaxed max-w-[240px] mx-auto">${esc(text)}</p>
+        ${actionLabel ? `
+          <button data-action="${actionName}"
+                  class="mt-4 inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-slate-900 text-white text-[13px] font-medium active:scale-95 transition shadow-sm">
+            <i data-lucide="plus" class="w-4 h-4"></i>${esc(actionLabel)}
+          </button>` : ''}
+      </div>`;
+  }
+
+  function homeFileRowHTML(f) {
+    const kind = kindOf(f);
+    const st = KIND_STYLE[kind];
+    return `
+      <button data-action="file-tap" data-file-id="${esc(f.id)}"
+              class="w-full flex items-center gap-3 px-3.5 py-3 text-left active:bg-slate-50 transition">
+        <span class="w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0" style="background:${st.bg}">
+          <i data-lucide="${st.icon}" class="w-4 h-4" style="color:${st.color}"></i>
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-[13px] font-medium text-slate-800 truncate leading-tight">
+            ${esc(f.name)}${f.ext ? `<span class="text-slate-400 font-normal">.${esc(f.ext)}</span>` : ''}
+          </span>
+          <span class="block text-[11px] text-slate-500 truncate mt-0.5">
+            ${esc(categoryName(f.categoryId))} · ${formatBytes(f.size)}
+          </span>
+        </span>
+        <span class="text-[10.5px] text-slate-400 shrink-0 tabular-nums">${formatDate(f.uploadedAt)}</span>
+        <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></i>
+      </button>`;
+  }
+
+
+  /* ============================================================
+     RENDER — SHELL
+     ============================================================ */
+  function render() {
+    $$('.screen').forEach(sec => {
+      const show = sec.dataset.screen === state.screen;
+      sec.classList.toggle('hidden', !show);
+      if (show && animScreen !== state.screen) {
+        sec.classList.remove('screen-in');
+        void sec.offsetWidth;
+        sec.classList.add('screen-in');
+      }
+    });
+    animScreen = state.screen;
+
+    if (state.screen === 'home') renderHome();
+    else if (state.screen === 'files') renderFiles();
+    else if (state.screen === 'categories') renderCategories();
+    else if (state.screen === 'favourites') renderFavourites();
+
+    updateNav();
+    updateSelectBar();
+    updateFab();
+    refreshIcons();
+  }
+
+  function updateNav() {
+    $$('#bottomNav [data-nav]').forEach(btn => {
+      const active = btn.dataset.nav === state.screen;
+      btn.classList.toggle('text-slate-900', active);
+      btn.classList.toggle('text-slate-400', !active);
+      const bar = btn.querySelector('.nav-bar');
+      if (bar) {
+        bar.classList.toggle('opacity-100', active);
+        bar.classList.toggle('opacity-0', !active);
+      }
+    });
+  }
+
+  function updateFab() {
+    const hide = state.selectionMode && state.screen === 'files';
+    $('#fabWrap').style.display = hide ? 'none' : '';
+  }
+
+  function updateSelectBar() {
+    const bar = $('#selectBar');
+    const show = state.selectionMode && state.screen === 'files';
+    bar.classList.toggle('hidden', !show);
+    if (show) {
+      $('#selectCount').textContent = state.selection.size + ' selected';
+    }
+  }
+
+  /* ============================================================
+     RENDER — HOME
+     ============================================================ */
+  function renderHome() {
+    const root = $('[data-screen="home"]');
+    const files = state.files;
+    const total = files.length;
+    const totalSize = files.reduce((s, f) => s + (f.size || 0), 0);
+    const recent = files.slice().sort(SORTERS.recent).slice(0, 4);
+    const quota = state.storage.quota;
+    const starred = files.filter(f => f.favourite).length;
+
+    let pct = 0;
+    if (quota > 0 && totalSize > 0) {
+      pct = Math.max(2, Math.min(100, (totalSize / quota) * 100));
+    }
+    const ringLabel = quota > 0 ? Math.round(pct) + '%' : '—';
+
+    const hour = new Date().getHours();
+    const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+
+    const cats = sortedCategories();
+
+    root.innerHTML = `
+      <header class="sticky top-0 z-20 bg-slate-50/90 backdrop-blur-md border-b border-slate-200/70">
+        <div class="px-4 pt-4 pb-3 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-2xl bg-slate-900 flex items-center justify-center shadow-sm shrink-0">
+              <i data-lucide="shield-check" class="w-5 h-5 text-white"></i>
+            </div>
+            <div class="min-w-0">
+              <h1 class="text-[16px] font-semibold tracking-tight text-slate-900 leading-tight">FileVault</h1>
+              <p class="text-[11px] text-slate-500 leading-tight mt-0.5 truncate">${greeting}</p>
+            </div>
+          </div>
+          <button data-action="open-settings"
+                  class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-200/60 active:scale-95 transition shrink-0">
+            <i data-lucide="settings" class="w-[18px] h-[18px]"></i>
+          </button>
+        </div>
+        <div class="px-4 pb-3">
+          <button data-action="goto-files-search"
+                  class="w-full flex items-center gap-2 h-10 px-3 rounded-xl bg-white border border-slate-200 text-slate-400 text-[13px] shadow-xs active:scale-[0.99] transition">
+            <i data-lucide="search" class="w-4 h-4"></i>
+            <span>Search documents…</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="px-4 pt-4">
+        <div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 text-white shadow-lg2">
+          <div class="absolute -right-16 -top-16 w-48 h-48 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none"></div>
+          <div class="absolute -left-12 -bottom-16 w-40 h-40 rounded-full bg-white/[0.04] blur-3xl pointer-events-none"></div>
+
+          <div class="relative p-5">
+            <!-- Header -->
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/45">Storage overview</span>
+              <span class="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full bg-white/[0.08] ring-1 ring-white/10 text-[10px] font-medium text-white/80">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]"></span>
+                On this device
+              </span>
+            </div>
+
+            <!-- Ring + size -->
+            <div class="mt-6 flex items-center justify-between gap-4">
+              <div class="relative w-[104px] h-[104px] shrink-0">
+                <svg viewBox="0 0 36 36" class="w-full h-full -rotate-90">
+                  <circle cx="18" cy="18" r="15.9155" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="2.2"/>
+                  <circle cx="18" cy="18" r="15.9155" fill="none" stroke="url(#ringGrad)" stroke-width="2.2"
+                          stroke-linecap="round" stroke-dasharray="${pct.toFixed(1)} ${(100 - pct).toFixed(1)}"/>
+                  <defs>
+                    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#ffffff"/>
+                      <stop offset="100%" stop-color="#94a3b8"/>
+                    </linearGradient>
+                  </defs>
+                </svg>
+                <div class="absolute inset-0 flex flex-col items-center justify-center">
+                  <span class="text-[20px] font-semibold tabular-nums leading-none tracking-tight">${ringLabel}</span>
+                  <span class="text-[9px] font-medium uppercase tracking-wider text-white/40 mt-1.5">used</span>
+                </div>
+              </div>
+
+              <div class="w-px self-stretch my-2 bg-white/10 shrink-0"></div>
+
+              <div class="min-w-0 shrink-0 text-right">
+                <p class="text-[28px] font-semibold tabular-nums leading-none tracking-tight">${formatBytes(totalSize)}</p>
+                <p class="text-[11.5px] text-white/50 mt-2">of ${quota ? '~' + formatBytes(quota) : 'available storage'}</p>
+                <p class="text-[10.5px] text-white/35 mt-1">${quota ? formatBytes(Math.max(0, quota - totalSize)) + ' free' : 'Estimate unavailable'}</p>
+              </div>
+            </div>
+
+            <!-- Progress bar -->
+            <div class="mt-5 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+              <div class="h-full rounded-full bg-gradient-to-r from-white to-slate-300 transition-all duration-500" style="width:${pct.toFixed(1)}%"></div>
+            </div>
+
+            <!-- Stats -->
+            <div class="mt-5 pt-4 border-t border-white/10 grid grid-cols-3 gap-3">
+              <div class="text-center">
+                <p class="text-[18px] font-semibold tabular-nums leading-none">${total}</p>
+                <p class="text-[10px] text-white/45 mt-1.5">Documents</p>
+              </div>
+              <div class="text-center border-x border-white/10">
+                <p class="text-[18px] font-semibold tabular-nums leading-none">${starred}</p>
+                <p class="text-[10px] text-white/45 mt-1.5">Starred</p>
+              </div>
+              <div class="text-center">
+                <p class="text-[18px] font-semibold tabular-nums leading-none">${cats.length}</p>
+                <p class="text-[10px] text-white/45 mt-1.5">Categories</p>
+              </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="mt-4 flex items-start gap-2 pt-3 border-t border-white/10">
+              <i data-lucide="${state.storage.persisted ? 'shield-check' : 'info'}" class="w-3.5 h-3.5 ${state.storage.persisted ? 'text-emerald-400' : 'text-white/40'} shrink-0 mt-0.5"></i>
+              <p class="text-[10.5px] text-white/45 leading-relaxed">
+                ${state.storage.persisted
+                  ? 'Persistent storage enabled — files stay safely on this device.'
+                  : 'Storage may be cleared by the browser. Enable persistence in settings.'}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-4 pt-3 grid grid-cols-2 gap-3">
+        <button data-action="open-add"
+                class="flex items-center gap-3 h-[60px] px-3.5 rounded-2xl bg-slate-900 text-white active:scale-[0.98] transition shadow-sm">
+          <span class="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+            <i data-lucide="plus" class="w-[18px] h-[18px]"></i>
+          </span>
+          <span class="text-left min-w-0">
+            <span class="block text-[13px] font-semibold leading-tight">Add File</span>
+            <span class="block text-[10.5px] text-white/55 leading-tight mt-0.5">Upload a document</span>
+          </span>
+        </button>
+        <button data-action="goto-files"
+                class="flex items-center gap-3 h-[60px] px-3.5 rounded-2xl bg-white border border-slate-200 text-slate-800 active:scale-[0.98] transition shadow-xs">
+          <span class="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center shrink-0">
+            <i data-lucide="folder-open" class="w-[18px] h-[18px] text-slate-700"></i>
+          </span>
+          <span class="text-left min-w-0">
+            <span class="block text-[13px] font-semibold leading-tight">Browse</span>
+            <span class="block text-[10.5px] text-slate-500 leading-tight mt-0.5">All documents</span>
+          </span>
+        </button>
+      </div>
+
+      <div class="px-4 pt-6">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-[13px] font-semibold text-slate-900">Recent files</h2>
+          ${recent.length
+            ? `<button data-action="goto-files" class="inline-flex items-center gap-0.5 text-[11.5px] font-medium text-slate-500 hover:text-slate-800 transition">See all <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></button>`
+            : ''}
+        </div>
+        ${recent.length
+          ? `<div class="rounded-2xl bg-white border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">${recent.map(homeFileRowHTML).join('')}</div>`
+          : `<div class="rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 py-9 text-center">
+               <div class="w-12 h-12 mx-auto rounded-2xl bg-slate-100 flex items-center justify-center">
+                 <i data-lucide="inbox" class="w-5 h-5 text-slate-400"></i>
+               </div>
+               <p class="mt-3 text-[13px] font-medium text-slate-700">No documents yet</p>
+               <p class="mt-1 text-[12px] text-slate-500">Your important files will appear here.</p>
+               <button data-action="open-add"
+                       class="mt-4 inline-flex items-center gap-2 h-9 px-4 rounded-xl bg-slate-900 text-white text-[12.5px] font-medium active:scale-95 transition shadow-sm">
+                 <i data-lucide="plus" class="w-4 h-4"></i> Add your first file
+               </button>
+             </div>`}
+      </div>
+
+      <div class="px-4 pt-6 pb-2">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-[13px] font-semibold text-slate-900">Categories</h2>
+          ${cats.length > 6 ? `<span class="text-[11px] text-slate-400 tabular-nums">${cats.length} total</span>` : ''}
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          ${cats.slice(0, 6).map(c => {
+            const count = filesInCategory(c.id);
+            return `
+            <button data-action="open-category" data-id="${esc(c.id)}"
+                    class="group flex items-center gap-2.5 rounded-2xl bg-white border border-slate-200/80 p-3 text-left active:scale-[0.97] transition shadow-xs">
+              <span class="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center shrink-0">
+                <i data-lucide="${esc(c.icon || 'folder')}" class="w-[17px] h-[17px] text-white"></i>
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-[12px] font-medium text-slate-800 truncate leading-tight">${esc(c.name)}</span>
+                <span class="block text-[10.5px] text-slate-400 mt-0.5 tabular-nums">${count} file${count === 1 ? '' : 's'}</span>
+              </span>
+            </button>`;
+          }).join('')}
+        </div>
+        ${cats.length > 6 ? `
+          <button data-action="goto-categories"
+                  class="mt-3 w-full h-11 rounded-2xl bg-white border border-slate-200 text-slate-700 text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 active:scale-[0.99] transition shadow-xs">
+            <i data-lucide="layout-grid" class="w-4 h-4 text-slate-500"></i>
+            View all ${cats.length} categories
+          </button>` : ''}
+      </div>`;
+  }
+
+  /* ============================================================
+     RENDER — FILES
+     ============================================================ */
+  function computeFilesList() {
+    const q = state.filesQuery.trim().toLowerCase();
+    let list = state.files.slice();
+
+    if (state.filesCategory) {
+      if (!state.categories.some(c => c.id === state.filesCategory)) {
+        state.filesCategory = null;
+      } else {
+        list = list.filter(f => f.categoryId === state.filesCategory);
+      }
+    }
+
+    if (state.filesKind !== 'all') {
+      list = list.filter(f => {
+        const k = kindOf(f);
+        if (state.filesKind === 'other') return k === 'other' || k === 'text';
+        return k === state.filesKind;
+      });
+    }
+
+    if (q) {
+      list = list.filter(f => {
+        const hay = (
+          String(f.name || '') + ' ' +
+          String(f.ext || '') + ' ' +
+          categoryName(f.categoryId) + ' ' +
+          String(f.description || '')
+        ).toLowerCase();
+        return hay.indexOf(q) !== -1;
+      });
+    }
+
+    const sorter = SORTERS[state.filesSort] || SORTERS.recent;
+    list.sort(sorter);
+    return list;
+  }
+
+  function renderFiles() {
+    const root = $('[data-screen="files"]');
+    const kinds = [
+      ['all', 'All'], ['pdf', 'PDF'], ['excel', 'Excel'],
+      ['word', 'Word'], ['image', 'Images'], ['other', 'Other']
+    ];
+    const totalSize = state.files.reduce((s, f) => s + (f.size || 0), 0);
+
+    root.innerHTML = `
+      <header class="sticky top-0 z-20 bg-slate-50/90 backdrop-blur-md border-b border-slate-200/70">
+        <div class="px-4 pt-4 pb-3">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h1 class="text-[17px] font-semibold tracking-tight text-slate-900 leading-tight">
+                ${state.selectionMode ? 'Select Files' : 'All Files'}
+              </h1>
+              <p class="text-[11px] text-slate-500 mt-0.5 truncate">
+                ${state.files.length} document${state.files.length === 1 ? '' : 's'} · ${formatBytes(totalSize)}
+              </p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button data-action="toggle-view" aria-label="Toggle view"
+                      class="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-600 active:scale-95 transition shadow-xs">
+                <i data-lucide="${state.filesView === 'list' ? 'layout-grid' : 'layout-list'}" class="w-[17px] h-[17px]"></i>
+              </button>
+              <button data-action="toggle-select" aria-label="Select files"
+                      class="w-9 h-9 rounded-xl border flex items-center justify-center active:scale-95 transition shadow-xs
+                             ${state.selectionMode ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}">
+                <i data-lucide="${state.selectionMode ? 'x' : 'check-square'}" class="w-[17px] h-[17px]"></i>
+              </button>
+            </div>
+          </div>
+          <div class="relative mt-3">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="filesSearch" type="text" autocomplete="off" value="${esc(state.filesQuery)}"
+                   placeholder="Search name, category, description…"
+                   class="w-full h-10 pl-9 pr-9 rounded-xl bg-white border border-slate-200 text-[13px] text-slate-800 placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5">
+            <button id="filesSearchClear" data-action="clear-files-search"
+                    class="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 ${state.filesQuery ? '' : 'hidden'}">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div class="px-4 pt-4">
+        ${state.filesCategory ? `
+          <div class="mb-3">
+            <button data-action="clear-category"
+                    class="inline-flex items-center gap-1.5 h-8 pl-2.5 pr-1.5 rounded-xl bg-slate-900 text-white text-[11.5px] font-medium shadow-xs">
+              <i data-lucide="${esc(categoryIcon(state.filesCategory))}" class="w-3.5 h-3.5"></i>
+              ${esc(categoryName(state.filesCategory))}
+              <span class="w-5 h-5 rounded-md bg-white/15 flex items-center justify-center ml-0.5">
+                <i data-lucide="x" class="w-3 h-3"></i>
+              </span>
+            </button>
+          </div>` : ''}
+
+        <div class="flex flex-wrap gap-2">
+          ${kinds.map(([val, label]) => `
+            <button data-action="set-kind" data-kind="${val}"
+                    class="h-8 px-3 rounded-xl text-[12px] font-medium border transition
+                           ${state.filesKind === val
+                             ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                             : 'bg-white text-slate-600 border-slate-200 active:bg-slate-50'}">
+              ${label}
+            </button>`).join('')}
+        </div>
+      </div>
+
+      <div class="px-4 pt-3 pb-3 flex items-center justify-between gap-3">
+        <span id="filesCount" class="text-[11.5px] text-slate-400 tabular-nums"></span>
+        <button data-action="open-sort" id="filesSortBtn"
+                class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl border border-slate-200 bg-white text-[12px] font-medium text-slate-600 active:scale-95 transition shadow-xs">
+          <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-slate-400"></i>
+          <span>${SORT_LABELS[state.filesSort] || 'Recently Added'}</span>
+          <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+        </button>
+      </div>
+
+      <div id="filesList"></div>`;
+
+    renderFilesList();
+  }
+
+  function renderFilesList() {
+    const el = $('#filesList');
+    if (!el) return;
+    const list = computeFilesList();
+
+    const countEl = $('#filesCount');
+    if (countEl) {
+      countEl.textContent = list.length + ' of ' + state.files.length + ' shown';
+    }
+
+    if (!state.files.length) {
+      el.innerHTML = emptyStateHTML(
+        'inbox',
+        'No documents yet',
+        'Your important files will appear here.',
+        'Add Your First File',
+        'open-add'
+      );
+    } else if (!list.length) {
+      el.innerHTML = emptyStateHTML(
+        'search-x',
+        'No results found',
+        'Try a different search term or clear your filters.',
+        null,
+        null
+      );
+    } else if (state.filesView === 'grid') {
+      el.innerHTML = `<div class="grid grid-cols-2 gap-3 px-4 pb-4">${list.map(fileCardHTML).join('')}</div>`;
+    } else {
+      el.innerHTML = `<div class="mx-4 mb-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">${list.map(fileRowHTML).join('')}</div>`;
+    }
+    refreshIcons();
+  }
+
+  /* ============================================================
+     RENDER — CATEGORIES
+     ============================================================ */
+
+    function categoryCardHTML(c) {
+    const count = filesInCategory(c.id);
+    return `
+      <div data-cat-id="${esc(c.id)}" data-action="open-category"
+           class="cat-card rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs transition
+                  ${state.reorderMode ? 'reorder-active' : 'active:scale-[0.98]'}
+                  ${state.reorderMode ? '' : 'cursor-pointer'}">
+        <div class="flex items-start justify-between gap-2">
+          <span class="w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center shrink-0">
+            <i data-lucide="${esc(c.icon || 'folder')}" class="w-[18px] h-[18px] text-white"></i>
+          </span>
+          ${state.reorderMode
+            ? `<i data-lucide="grip-vertical" class="w-4 h-4 text-slate-300 mt-1 pointer-events-none"></i>`
+            : (c.isDefault
+              ? ''
+              : `<button data-action="category-menu" data-id="${esc(c.id)}" aria-label="Category options"
+                         class="w-7 h-7 -mt-1 -mr-1 rounded-lg flex items-center justify-center text-slate-400 active:scale-90 transition">
+                   <i data-lucide="more-vertical" class="w-4 h-4"></i>
+                 </button>`)}
+        </div>
+        <p class="mt-3 text-[13px] font-semibold text-slate-800 truncate leading-tight">${esc(c.name)}</p>
+        <p class="text-[11px] text-slate-400 mt-1 tabular-nums">${count} file${count === 1 ? '' : 's'}</p>
+      </div>`;
+  }
+
+  function renderCategoriesGrid() {
+    const grid = $('#categoriesGrid');
+    if (!grid) return;
+    grid.innerHTML = sortedCategories().map(categoryCardHTML).join('');
+    refreshIcons();
+  }
+
+  function renderCategories() {
+    const root = $('[data-screen="categories"]');
+    const cats = sortedCategories();
+    const totalFiles = state.files.length;
+
+    root.innerHTML = `
+      <header class="sticky top-0 z-20 bg-slate-50/90 backdrop-blur-md border-b border-slate-200/70">
+        <div class="px-4 pt-4 pb-3 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <h1 class="text-[17px] font-semibold tracking-tight text-slate-900 leading-tight">Categories</h1>
+            <p class="text-[11px] text-slate-500 mt-0.5 truncate">
+              ${cats.length} categor${cats.length === 1 ? 'y' : 'ies'} · ${totalFiles} file${totalFiles === 1 ? '' : 's'} total
+            </p>
+          </div>
+          <button data-action="toggle-reorder" aria-label="Reorder categories"
+                  class="h-9 px-3 rounded-xl border flex items-center gap-1.5 active:scale-95 transition shadow-xs shrink-0
+                         ${state.reorderMode ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}">
+            <i data-lucide="${state.reorderMode ? 'check' : 'grip-vertical'}" class="w-4 h-4"></i>
+            <span class="text-[12px] font-medium">${state.reorderMode ? 'Done' : 'Reorder'}</span>
+          </button>
+        </div>
+      </header>
+
+      ${state.reorderMode ? `
+        <div class="px-4 pt-4">
+          <div class="rounded-xl bg-slate-900 text-white px-3.5 py-3 flex items-center gap-2.5">
+            <i data-lucide="grip-vertical" class="w-4 h-4 text-white/70 shrink-0"></i>
+            <p class="text-[11.5px] font-medium flex-1 leading-snug">Drag cards to reorder categories. Changes save automatically.</p>
+          </div>
+        </div>` : `
+        <div class="px-4 pt-4">
+          <button data-action="add-category"
+                  class="w-full flex items-center gap-3 h-12 px-3.5 rounded-2xl bg-white border border-dashed border-slate-300 text-slate-600 active:scale-[0.99] transition shadow-xs">
+            <span class="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center shrink-0">
+              <i data-lucide="plus" class="w-4 h-4 text-white"></i>
+            </span>
+            <span class="text-[13px] font-medium">Add custom category</span>
+          </button>
+        </div>`}
+
+      <div id="categoriesGrid" class="px-4 pt-4 grid grid-cols-2 gap-3 pb-4">
+        ${cats.length ? cats.map(categoryCardHTML).join('')
+          : '<p class="col-span-2 text-center text-[12px] text-slate-400 py-8">No categories</p>'}
+      </div>`;
+
+    refreshIcons();
+  }
+
+  /* ============================================================
+     RENDER — FAVOURITES
+     ============================================================ */
+  function renderFavourites() {
+    const root = $('[data-screen="favourites"]');
+    const favs = state.files.filter(f => f.favourite);
+    const totalSize = favs.reduce((s, f) => s + (f.size || 0), 0);
+
+    root.innerHTML = `
+      <header class="sticky top-0 z-20 bg-slate-50/90 backdrop-blur-md border-b border-slate-200/70">
+        <div class="px-4 pt-4 pb-3">
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center shadow-sm shrink-0">
+                <i data-lucide="star" class="w-5 h-5 text-white fill-current"></i>
+              </span>
+              <div class="min-w-0">
+                <h1 class="text-[17px] font-semibold tracking-tight text-slate-900 leading-tight">Favourites</h1>
+                <p class="text-[11px] text-slate-500 mt-0.5 truncate tabular-nums">
+                  ${favs.length} starred${totalSize ? ` · ${formatBytes(totalSize)}` : ''}
+                </p>
+              </div>
+            </div>
+            ${favs.length > 1 ? `
+              <button data-action="open-fav-sort" aria-label="Sort favourites"
+                      class="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-600 active:scale-95 transition shadow-xs shrink-0">
+                <i data-lucide="arrow-up-down" class="w-[17px] h-[17px]"></i>
+              </button>` : ''}
+          </div>
+          ${favs.length ? `
+            <div class="relative mt-3">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="favSearch" type="text" autocomplete="off" value="${esc(state.favQuery)}"
+                     placeholder="Search favourites…"
+                     class="w-full h-10 pl-9 pr-9 rounded-xl bg-white border border-slate-200 text-[13px] text-slate-800 placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5">
+              <button id="favSearchClear" data-action="clear-fav-search"
+                      class="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 ${state.favQuery ? '' : 'hidden'}">
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>` : ''}
+        </div>
+      </header>
+
+      <div id="favList" class="px-4 pt-4"></div>`;
+
+    renderFavouritesList();
+  }
+
+  function renderFavouritesList() {
+    const el = $('#favList');
+    if (!el) return;
+
+    const q = state.favQuery.trim().toLowerCase();
+    let list = state.files.filter(f => f.favourite);
+    if (q) {
+      list = list.filter(f => {
+        const hay = (
+          String(f.name || '') + ' ' + String(f.ext || '') + ' ' +
+          categoryName(f.categoryId) + ' ' + String(f.description || '')
+        ).toLowerCase();
+        return hay.indexOf(q) !== -1;
+      });
+    }
+    const sorter = SORTERS[state.favSort] || SORTERS.recent;
+    list.sort(sorter);
+
+    if (!state.files.some(f => f.favourite)) {
+      el.innerHTML = `
+        <div class="rounded-2xl border border-dashed border-slate-200 bg-white/60 px-6 py-12 text-center">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-50 flex items-center justify-center">
+            <i data-lucide="star" class="w-6 h-6 text-amber-500"></i>
+          </div>
+          <p class="mt-4 text-[14px] font-medium text-slate-800">No favourites yet</p>
+          <p class="mt-1.5 text-[12px] text-slate-500 leading-relaxed max-w-[240px] mx-auto">
+            Tap the star on any document to pin it here for quick access.
+          </p>
+          <button data-action="goto-files"
+                  class="mt-4 inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-slate-900 text-white text-[13px] font-medium active:scale-95 transition shadow-sm">
+            <i data-lucide="folder-open" class="w-4 h-4"></i> Browse files
+          </button>
+        </div>`;
+    } else if (!list.length) {
+      el.innerHTML = emptyStateHTML(
+        'search-x',
+        'No results found',
+        'Try a different search term.',
+        null,
+        null
+      );
+    } else {
+      el.innerHTML = `<div class="mb-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">${list.map(fileRowHTML).join('')}</div>`;
+    }
+    refreshIcons();
+  }
+
+  /* ============================================================
+     SCREEN NAVIGATION
+     ============================================================ */
+  function setScreen(name) {
+    if (state.screen === name) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    state.screen = name;
+    if (name !== 'files') {
+      state.selectionMode = false;
+      state.selection.clear();
+    }
+    if (name !== 'categories' && state.reorderMode) {
+      cancelCategoryDrag();
+      state.reorderMode = false;
+    }
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  /* ============================================================
+     ADD FILE SHEET
+     ============================================================ */
+  function openAddSheet() {
+    pendingFiles = [];
+    renderPending();
+    const modal = $('#addSheet');
+    modal.classList.remove('hidden');
+    twoFrames(() => $('#addPanel').classList.remove('translate-y-full'));
+    refreshIcons();
+    updateBodyLock();
+  }
+
+  function closeAddSheet() {
+    $('#addPanel').classList.add('translate-y-full');
+    setTimeout(() => {
+      $('#addSheet').classList.add('hidden');
+      updateBodyLock();
+    }, 300);
+  }
+
+  function pendingHTML(p) {
+    const st = KIND_STYLE[kindOf({ name: p.file.name, ext: p.ext, type: p.file.type })];
+    return `
+      <div class="rounded-xl border border-slate-200 bg-white p-3" data-tmp="${esc(p.tmpId)}">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background:${st.bg}">
+            <i data-lucide="${st.icon}" class="w-4 h-4" style="color:${st.color}"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <p class="text-[12.5px] font-medium text-slate-800 truncate">${esc(p.file.name)}</p>
+            <p class="text-[11px] text-slate-500 truncate">${formatBytes(p.file.size)} · ${esc(p.file.type || 'unknown type')}</p>
+          </div>
+          <button data-action="remove-pending" data-tmp="${esc(p.tmpId)}"
+                  class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 active:scale-90 transition shrink-0">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="mt-3 space-y-2">
+          <div>
+            <label class="block text-[10.5px] font-medium text-slate-400 mb-1 ml-0.5">Display name</label>
+            <input data-field="name" data-tmp="${esc(p.tmpId)}" type="text" value="${esc(p.name)}"
+                   placeholder="File name"
+                   class="w-full h-9 px-3 rounded-lg border border-slate-200 text-[12.5px] text-slate-800 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5">
+          </div>
+          <div>
+            <label class="block text-[10.5px] font-medium text-slate-400 mb-1 ml-0.5">Category</label>
+            <select data-field="category" data-tmp="${esc(p.tmpId)}"
+                    class="w-full h-9 pl-3 pr-8 rounded-lg border border-slate-200 text-[12.5px] text-slate-800 bg-white focus:outline-none focus:border-slate-400">
+              ${categoryOptions(p.categoryId)}
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10.5px] font-medium text-slate-400 mb-1 ml-0.5">Description (optional)</label>
+            <input data-field="description" data-tmp="${esc(p.tmpId)}" type="text" value="${esc(p.description)}"
+                   placeholder="Add a short note"
+                   class="w-full h-9 px-3 rounded-lg border border-slate-200 text-[12.5px] text-slate-800 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5">
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderPending() {
+    const list = $('#pendingList');
+    const footer = $('#addFooter');
+    if (!pendingFiles.length) {
+      list.innerHTML = '';
+      footer.classList.add('hidden');
+    } else {
+      footer.classList.remove('hidden');
+      list.innerHTML = pendingFiles.map(pendingHTML).join('');
+      $('#saveLabel').textContent = 'Save ' + pendingFiles.length + ' file' + (pendingFiles.length > 1 ? 's' : '');
+    }
+    refreshIcons();
+  }
+
+  function addPendingFiles(fileList) {
+    Array.from(fileList || []).forEach(file => {
+      const rawExt = extOf(file.name);
+      let base = rawExt ? file.name.slice(0, -(rawExt.length + 1)) : file.name;
+      let ext = rawExt;
+      if (!base) { base = file.name; ext = ''; }
+      pendingFiles.push({
+        tmpId: uid('t'),
+        file: file,
+        name: base,
+        ext: ext,
+        categoryId: 'personal',
+        description: ''
+      });
+    });
+    renderPending();
+  }
+
+  async function savePendingFiles() {
+    if (!pendingFiles.length) return;
+
+    const btn = $('#saveBtn');
+    const label = $('#saveLabel');
+    const original = label.textContent;
+    btn.disabled = true;
+    btn.classList.add('opacity-70');
+    label.textContent = 'Saving…';
+
+    let ok = 0, failed = 0, quotaHit = false;
+
+    for (const p of pendingFiles) {
+      try {
+        const rec = {
+          id: uid('f'),
+          name: (p.name || '').trim() || p.file.name,
+          type: p.file.type || '',
+          ext: p.ext || '',
+          size: p.file.size || 0,
+          uploadedAt: Date.now(),
+          categoryId: p.categoryId || 'others',
+          description: (p.description || '').trim(),
+          favourite: false,
+          blob: p.file
+        };
+        await Files.put(rec);
+        ok++;
+      } catch (err) {
+        failed++;
+        if (err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED')) {
+          quotaHit = true;
+        }
+        console.error('Save failed:', err);
+      }
+    }
+
+    btn.disabled = false;
+    btn.classList.remove('opacity-70');
+
+    if (ok === 0) {
+      label.textContent = original;
+      toast(quotaHit ? 'Not enough storage space on this device.' : 'Could not save the file.', 'error');
+      return;
+    }
+
+    await refreshData();
+    await refreshStorageEstimate();
+    closeAddSheet();
+    pendingFiles = [];
+    render();
+    toast(ok + ' file' + (ok > 1 ? 's' : '') + ' saved' + (failed ? ' · ' + failed + ' failed' : ''));
+  }
+
+  /* ============================================================
+     FILE ACTIONS
+     ============================================================ */
+  async function getBlob(id) {
+    const rec = await Files.get(id);
+    return rec ? rec.blob : null;
+  }
+
+  async function downloadFile(file) {
+    try {
+      const blob = await getBlob(file.id);
+      if (!blob) { toast('File not found.', 'error'); return; }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fullFileName(file);
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+      toast('Download started');
+    } catch (e) {
+      console.error(e);
+      toast('Download failed.', 'error');
+    }
+  }
+
+  async function shareFile(file) {
+    try {
+      const blob = await getBlob(file.id);
+      if (!blob) { toast('File not found.', 'error'); return; }
+      const f = new File([blob], fullFileName(file), {
+        type: file.type || 'application/octet-stream'
+      });
+      if (navigator.canShare && navigator.canShare({ files: [f] }) && navigator.share) {
+        try {
+          await navigator.share({ files: [f], title: file.name });
+        } catch (err) {
+          if (err && err.name !== 'AbortError') {
+            toast('Sharing was cancelled or unsupported.', 'error');
+          }
+        }
+      } else {
+        toast('Sharing not supported here — downloading instead.');
+        await downloadFile(file);
+      }
+    } catch (e) {
+      console.error(e);
+      toast('Sharing failed.', 'error');
+    }
+  }
+
+  function closePreview() {
+    $('#previewBackdrop').classList.add('opacity-0');
+    $('#previewPanel').classList.add('opacity-0', 'scale-95');
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => {
+      $('#previewModal').classList.add('hidden');
+      $('#previewBody').innerHTML = '';
+      if (previewURL) { URL.revokeObjectURL(previewURL); previewURL = null; }
+      updateBodyLock();
+    }, 210);
+  }
+
+  async function openPreview(file, mode) {
+    let blob = await getBlob(file.id);
+    if (!blob) { toast('File not found.', 'error'); return; }
+
+    // Ensure a renderable MIME so browsers show the PDF inline instead of downloading it
+    if (mode === 'pdf' && blob.type !== 'application/pdf') {
+      blob = new Blob([blob], { type: 'application/pdf' });
+    }
+
+    if (previewURL) { URL.revokeObjectURL(previewURL); previewURL = null; }
+    previewURL = URL.createObjectURL(blob);
+
+    $('#previewTitle').textContent = fullFileName(file);
+    const body = $('#previewBody');
+
+    if (mode === 'image') {
+      body.innerHTML = `<div class="p-3 flex items-center justify-center bg-slate-100 min-h-[200px]">
+        <img src="${previewURL}" alt="${esc(file.name)}" class="max-w-full max-h-[68vh] rounded-lg shadow-sm">
+      </div>`;
+    } else if (mode === 'pdf') {
+      body.innerHTML = `<iframe src="${previewURL}" class="w-full h-[70vh] block bg-white" title="${esc(fullFileName(file))}"></iframe>`;
+    } else {
+      let text = '';
+      try { text = await blob.text(); }
+      catch (e) { text = '(Unable to read this file as text.)'; }
+      body.innerHTML = `<pre class="p-4 text-[11.5px] leading-relaxed text-slate-700 whitespace-pre-wrap break-words font-mono">${esc(text.slice(0, 200000))}</pre>`;
+    }
+
+    clearTimeout(previewTimer);
+    $('#previewModal').classList.remove('hidden');
+    refreshIcons();
+    updateBodyLock();
+    twoFrames(() => {
+      $('#previewBackdrop').classList.remove('opacity-0');
+      $('#previewPanel').classList.remove('opacity-0', 'scale-95');
+    });
+  }
+
+  async function openWithSystemApps(file) {
+    // Only in installed PWA mode
+    if (!isStandalonePWA()) return false;
+    // Only where the OS "Open with" sheet is exposed to the web
+    if (!navigator.share || !navigator.canShare) return false;
+
+    let blob;
+    try { blob = await getBlob(file.id); } catch (e) { return false; }
+    if (!blob) return false;
+
+    const f = new File([blob], fullFileName(file), { type: resolveMime(file) });
+
+    let canShare = false;
+    try { canShare = navigator.canShare({ files: [f] }); } catch (e) { canShare = false; }
+    if (!canShare) return false;
+
+    try {
+      await navigator.share({ files: [f], title: file.name });
+      return true; // sheet shown and an app chosen / content shared
+    } catch (e) {
+      if (e && e.name === 'AbortError') return true; // user cancelled → treat as handled
+      return false; // real failure → fall back to modal
+    }
+  }
+
+  function openNotPreviewable(file) {
+    const kind = kindOf(file);
+    const st = KIND_STYLE[kind];
+    if (previewURL) { URL.revokeObjectURL(previewURL); previewURL = null; }
+
+    $('#previewTitle').textContent = fullFileName(file);
+    $('#previewBody').innerHTML = `
+      <div class="p-6 text-center">
+        <div class="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center" style="background:${st.bg}">
+          <i data-lucide="${st.icon}" class="w-8 h-8" style="color:${st.color}"></i>
+        </div>
+        <p class="mt-4 text-[14px] font-medium text-slate-800">Preview not available</p>
+        <p class="mt-1.5 text-[12.5px] text-slate-500 leading-relaxed max-w-[260px] mx-auto">
+          Browsers can't display this file type inline. Download it and open it with an app on your device.
+        </p>
+        <button data-action="preview-download" data-id="${esc(file.id)}"
+                class="mt-4 inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-slate-900 text-white text-[13px] font-medium active:scale-95 transition shadow-sm">
+          <i data-lucide="download" class="w-4 h-4"></i> Download to open
+        </button>
+      </div>`;
+
+    clearTimeout(previewTimer);
+    $('#previewModal').classList.remove('hidden');
+    refreshIcons();
+    updateBodyLock();
+    twoFrames(() => {
+      $('#previewBackdrop').classList.remove('opacity-0');
+      $('#previewPanel').classList.remove('opacity-0', 'scale-95');
+    });
+  }
+
+  async function handleOpen(file) {
+    const kind = kindOf(file);
+
+    if (kind === 'image') { await openPreview(file, 'image'); return; }
+    if (kind === 'text')  { await openPreview(file, 'text');  return; }
+    if (kind === 'pdf')   { await openPreview(file, 'pdf');   return; }
+
+    // Non-previewable (Excel, Word, ZIP, media, …): if we're running as an
+    // installed PWA and the OS can hand this file to compatible apps, show
+    // the native "Open using…" sheet instead of the "Preview not available" modal.
+    const opened = await openWithSystemApps(file);
+    if (opened) return;
+
+    openNotPreviewable(file);
+  }
+
+  async function toggleFavourite(id, silent) {
+    const rec = await Files.get(id);
+    if (!rec) return;
+    rec.favourite = !rec.favourite;
+    await Files.put(rec);
+    await refreshData();
+    render();
+    if (currentDetailId === id) renderDetail(id);
+    if (!silent) toast(rec.favourite ? 'Added to favourites' : 'Removed from favourites');
+  }
+
+  /* ============================================================
+     FILE DETAILS
+     ============================================================ */
+  function infoRow(label, value) {
+    return `<div class="flex items-center justify-between px-3.5 py-2.5 gap-3">
+      <span class="text-[12px] text-slate-500 shrink-0">${label}</span>
+      <span class="text-[12.5px] font-medium text-slate-800 truncate text-right">${value}</span>
+    </div>`;
+  }
+  function optionRow(icon, label, action, danger, active) {
+    const iconClass = danger
+      ? 'text-red-500'
+      : (active ? 'text-amber-500 fill-current' : 'text-slate-400');
+    return `<button data-action="${action}" class="w-full flex items-center gap-3 px-3.5 py-3 active:bg-slate-50 transition text-left">
+      <i data-lucide="${icon}" class="w-4 h-4 ${iconClass}"></i>
+      <span class="text-[13px] font-medium ${danger ? 'text-red-600' : 'text-slate-700'}">${label}</span>
+    </button>`;
+  }
+
+  function renderDetail(id) {
+    const f = state.files.find(x => x.id === id);
+    if (!f) { closeDetail(); return; }
+
+    currentDetailId = id;
+    const kind = kindOf(f);
+    const st = KIND_STYLE[kind];
+    const panel = $('#detailPanel');
+
+    panel.innerHTML = `
+      <div class="w-10 h-1 rounded-full bg-slate-200 mx-auto mt-2.5"></div>
+      <div class="px-5 pt-4 pb-5">
+        <div class="flex items-start justify-between gap-3">
+          <div class="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0" style="background:${st.bg}">
+            <i data-lucide="${st.icon}" class="w-7 h-7" style="color:${st.color}"></i>
+          </div>
+          <button data-action="close-detail"
+                  class="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 active:scale-95 transition shrink-0">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <h2 class="mt-3.5 text-[16px] font-semibold text-slate-900 leading-snug break-words">
+          ${esc(f.name)}${f.ext ? `<span class="text-slate-400 font-medium">.${esc(f.ext)}</span>` : ''}
+        </h2>
+
+        ${f.description ? `<p class="mt-1.5 text-[12.5px] text-slate-500 leading-relaxed break-words">${esc(f.description)}</p>` : ''}
+
+        <div class="mt-4 grid grid-cols-3 gap-2">
+          <button data-action="detail-open"
+                  class="h-11 rounded-xl bg-slate-900 text-white text-[12.5px] font-medium flex items-center justify-center gap-1.5 active:scale-95 transition">
+            <i data-lucide="external-link" class="w-4 h-4"></i> Open
+          </button>
+          <button data-action="detail-download"
+                  class="h-11 rounded-xl bg-white border border-slate-200 text-slate-700 text-[12.5px] font-medium flex items-center justify-center gap-1.5 active:scale-95 transition">
+            <i data-lucide="download" class="w-4 h-4"></i> Download
+          </button>
+          <button data-action="detail-share"
+                  class="h-11 rounded-xl bg-white border border-slate-200 text-slate-700 text-[12.5px] font-medium flex items-center justify-center gap-1.5 active:scale-95 transition">
+            <i data-lucide="share-2" class="w-4 h-4"></i> Share
+          </button>
+        </div>
+
+        <div class="mt-4 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+          ${infoRow('Category', esc(categoryName(f.categoryId)))}
+          ${infoRow('Size', formatBytes(f.size))}
+          ${infoRow('Type', esc(f.type || (f.ext ? '.' + f.ext : 'Unknown')))}
+          ${infoRow('Added', formatDateTime(f.uploadedAt))}
+        </div>
+
+        <div class="mt-4 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+                    ${optionRow('star', f.favourite ? 'Remove from favourites' : 'Add to favourites', 'detail-fav', false, f.favourite)}
+          ${optionRow('pencil', 'Rename', 'detail-rename', false)}
+          ${optionRow('folder-input', 'Change category', 'detail-category', false)}
+          ${optionRow('trash-2', 'Delete file', 'detail-delete', true)}
+        </div>
+      </div>`;
+
+    refreshIcons();
+  }
+
+  function openDetail(id) {
+    const f = state.files.find(x => x.id === id);
+    if (!f) return;
+    clearTimeout(detailTimer);
+    renderDetail(id);
+    const modal = $('#detailModal');
+    modal.classList.remove('hidden');
+    twoFrames(() => $('#detailPanel').classList.remove('translate-y-full'));
+    updateBodyLock();
+  }
+
+  function closeDetail() {
+    currentDetailId = null;
+    const panel = $('#detailPanel');
+    panel.classList.add('translate-y-full');
+    clearTimeout(detailTimer);
+    detailTimer = setTimeout(() => {
+      $('#detailModal').classList.add('hidden');
+      panel.innerHTML = '';
+      updateBodyLock();
+    }, 300);
+  }
+
+  async function renameFileFlow(file) {
+    const res = await openDialog({
+      title: 'Rename file',
+      body: `<input data-dialog-field="name" type="text" maxlength="120" value="${esc(file.name)}"
+                    class="w-full h-10 px-3 rounded-xl border border-slate-200 text-[13px] text-slate-800 focus:outline-none focus:border-slate-400">`,
+      confirmLabel: 'Save'
+    });
+    if (!res || !res.name || !res.name.trim()) return;
+
+    const rec = await Files.get(file.id);
+    if (!rec) { toast('File not found.', 'error'); return; }
+    rec.name = res.name.trim();
+    await Files.put(rec);
+    await refreshData();
+    render();
+    if (currentDetailId === file.id) renderDetail(file.id);
+    toast('File renamed');
+  }
+
+  async function changeCategoryFlow(file) {
+    const res = await openDialog({
+      title: 'Change category',
+      body: `<select data-dialog-field="categoryId"
+                     class="w-full h-10 pl-3 pr-8 rounded-xl border border-slate-200 text-[13px] text-slate-800 bg-white focus:outline-none focus:border-slate-400">
+               ${categoryOptions(file.categoryId)}
+             </select>`,
+      confirmLabel: 'Save'
+    });
+    if (!res || !res.categoryId) return;
+
+    const rec = await Files.get(file.id);
+    if (!rec) { toast('File not found.', 'error'); return; }
+    rec.categoryId = res.categoryId;
+    await Files.put(rec);
+    await refreshData();
+    render();
+    if (currentDetailId === file.id) renderDetail(file.id);
+    toast('Category updated');
+  }
+
+  async function deleteFileFlow(file) {
+    const ok = await openDialog({
+      title: 'Delete file?',
+      message: `"${fullFileName(file)}" will be permanently removed from this device.`,
+      confirmLabel: 'Delete',
+      danger: true
+    });
+    if (!ok) return;
+
+    await Files.del(file.id);
+    await refreshData();
+    await refreshStorageEstimate();
+    closeDetail();
+    render();
+    toast('File deleted');
+  }
+
+  /* ============================================================
+     ACTION SHEET
+     ============================================================ */
+  function openSheet(title, items) {
+    sheetActions = items;
+    $('#sheetTitle').textContent = title;
+    $('#sheetItems').innerHTML = items.map((it, i) => `
+      <button data-action="sheet-item" data-index="${i}"
+              class="w-full flex items-center gap-3 px-3 py-3 rounded-xl active:bg-slate-50 transition text-left">
+        <i data-lucide="${it.icon}" class="w-4 h-4 ${it.danger ? 'text-red-500' : 'text-slate-400'}"></i>
+        <span class="text-[13px] font-medium ${it.danger ? 'text-red-600' : 'text-slate-800'} flex-1">${esc(it.label)}</span>
+        ${it.active ? '<i data-lucide="check" class="w-4 h-4 text-slate-900"></i>' : ''}
+      </button>`).join('');
+    clearTimeout(sheetTimer);
+    $('#sheetModal').classList.remove('hidden');
+    refreshIcons();
+    twoFrames(() => {
+      $('#sheetBackdrop').classList.remove('opacity-0');
+      $('#sheetPanel').classList.remove('translate-y-full');
+    });
+    updateBodyLock();
+  }
+
+  function closeSheet() {
+    $('#sheetBackdrop').classList.add('opacity-0');
+    $('#sheetPanel').classList.add('translate-y-full');
+    clearTimeout(sheetTimer);
+    sheetTimer = setTimeout(() => {
+      $('#sheetModal').classList.add('hidden');
+      updateBodyLock();
+    }, 300);
+    sheetActions = [];
+  }
+
+  function openFileActions(fileId) {
+    const f = state.files.find(x => x.id === fileId);
+    if (!f) return;
+    openSheet(fullFileName(f), [
+      { label: 'Open', icon: 'external-link', fn: () => handleOpen(f) },
+      { label: 'Download', icon: 'download', fn: () => downloadFile(f) },
+      { label: 'Share', icon: 'share-2', fn: () => shareFile(f) },
+      { label: f.favourite ? 'Remove from favourites' : 'Add to favourites', icon: 'star', fn: () => toggleFavourite(f.id) },
+      { label: 'Rename', icon: 'pencil', fn: () => renameFileFlow(f) },
+      { label: 'Change category', icon: 'folder-input', fn: () => changeCategoryFlow(f) },
+      { label: 'Details', icon: 'info', fn: () => openDetail(f.id) },
+      { label: 'Delete', icon: 'trash-2', danger: true, fn: () => deleteFileFlow(f) }
+    ]);
+  }
+
+  function openSortSheet(ctx) {
+    const context = ctx || 'files';
+    const opts = [
+      { key: 'recent',   label: 'Recently Added', icon: 'clock' },
+      { key: 'nameAsc',  label: 'Name: A to Z',   icon: 'arrow-down-a-z' },
+      { key: 'nameDesc', label: 'Name: Z to A',   icon: 'arrow-up-z-a' },
+      { key: 'sizeDesc', label: 'Largest First',  icon: 'arrow-down-wide-narrow' },
+      { key: 'sizeAsc',  label: 'Smallest First', icon: 'arrow-up-narrow-wide' }
+    ];
+    const current = context === 'fav' ? state.favSort : state.filesSort;
+    openSheet('Sort by', opts.map(o => ({
+      label: o.label,
+      icon: o.icon,
+      active: current === o.key,
+      fn: () => { if (context === 'fav') setFavSort(o.key); else setFilesSort(o.key); }
+    })));
+  }
+
+  function setFilesSort(val) {
+    state.filesSort = val;
+    lsSet('fv_sort', val);
+    const label = $('#filesSortBtn span');
+    if (label) label.textContent = SORT_LABELS[val] || 'Recently Added';
+    renderFilesList();
+  }
+
+  function setFavSort(val) {
+    state.favSort = val;
+    lsSet('fv_fav_sort', val);
+    renderFavouritesList();
+  }
+
+  function openCategoryActions(catId) {
+    const c = state.categories.find(x => x.id === catId);
+    if (!c) return;
+    if (c.isDefault) { toast('Default categories cannot be renamed or deleted.', 'error'); return; }
+    openSheet(c.name, [
+      { label: 'Open category', icon: 'folder-open', fn: () => openCategory(c.id) },
+      { label: 'Rename category', icon: 'pencil', fn: () => renameCategoryFlow(c.id) },
+      { label: 'Delete category', icon: 'trash-2', danger: true, fn: () => deleteCategoryFlow(c.id) }
+    ]);
+  }
+
+  /* ============================================================
+     CATEGORY MANAGEMENT
+     ============================================================ */
+  function openCategory(id) {
+    state.filesCategory = id;
+    state.filesKind = 'all';
+    state.filesQuery = '';
+    state.selectionMode = false;
+    state.selection.clear();
+    setScreen('files');
+  }
+
+  function swapNodes(a, b) {
+    const parent = a.parentNode;
+    const marker = document.createComment('');
+    parent.insertBefore(marker, a);
+    parent.insertBefore(a, b);
+    parent.insertBefore(b, marker);
+    parent.removeChild(marker);
+  }
+
+  function startCategoryDrag(e, card) {
+    const id = card.dataset.catId;
+    if (!id) return;
+    suppressNextClick = true;
+
+    const rect = card.getBoundingClientRect();
+    const grid = card.parentNode;
+
+    // Placeholder holds the slot in the grid
+    const placeholder = document.createElement('div');
+    placeholder.className = 'cat-placeholder';
+    placeholder.style.width = rect.width + 'px';
+    placeholder.style.height = rect.height + 'px';
+    grid.insertBefore(placeholder, card);
+
+    // Float the card
+    card.style.position = 'fixed';
+    card.style.left = rect.left + 'px';
+    card.style.top = rect.top + 'px';
+    card.style.width = rect.width + 'px';
+    card.style.height = rect.height + 'px';
+    card.style.zIndex = '50';
+    card.style.pointerEvents = 'none';
+    card.style.transition = 'box-shadow 150ms ease, border-color 150ms ease';
+    card.classList.add('dragging');
+
+    catDrag = {
+      draggedId: id,
+      card: card,
+      placeholder: placeholder,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      lastTargetId: null,
+      changed: false
+    };
+
+    document.addEventListener('pointermove', onCategoryPointerMove);
+    document.addEventListener('pointerup', onCategoryPointerUp);
+    document.addEventListener('pointercancel', onCategoryPointerUp);
+  }
+
+  function onCategoryPointerMove(e) {
+    if (!catDrag) return;
+    catDrag.lastX = e.clientX;
+    catDrag.lastY = e.clientY;
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(processCatDrag);
+  }
+
+  function processCatDrag() {
+    rafPending = false;
+    if (!catDrag) return;
+
+    // Follow pointer
+    catDrag.card.style.left = (catDrag.lastX - catDrag.offsetX) + 'px';
+    catDrag.card.style.top = (catDrag.lastY - catDrag.offsetY) + 'px';
+
+    // Find card under pointer (skip self / placeholder)
+    const el = document.elementFromPoint(catDrag.lastX, catDrag.lastY);
+    const targetCard = el && el.closest('[data-cat-id]');
+    if (!targetCard || targetCard === catDrag.card) return;
+
+    const targetId = targetCard.dataset.catId;
+    if (!targetId) return;
+    if (catDrag.lastTargetId === targetId) return;
+    catDrag.lastTargetId = targetId;
+
+    const grid = $('#categoriesGrid');
+    if (!grid) return;
+    const cards = $$('[data-cat-id]', grid);
+
+    // FLIP step 1: capture BEFORE positions
+    const before = new Map();
+    cards.forEach(c => before.set(c.dataset.catId, c.getBoundingClientRect()));
+    const placeholderBefore = catDrag.placeholder.getBoundingClientRect();
+
+    // Swap placeholder and target card in DOM
+    swapNodes(catDrag.placeholder, targetCard);
+
+    // Update state order (placeholder represents dragged card's slot)
+    const arr = sortedCategories();
+    const draggedIdx = arr.findIndex(c => c.id === catDrag.draggedId);
+    const targetIdx = arr.findIndex(c => c.id === targetId);
+    if (draggedIdx !== -1 && targetIdx !== -1 && draggedIdx !== targetIdx) {
+      [arr[draggedIdx], arr[targetIdx]] = [arr[targetIdx], arr[draggedIdx]];
+      arr.forEach((c, idx) => { c.order = idx; });
+      state.categories = arr;
+    }
+
+    // FLIP step 2: animate every card that moved
+    cards.forEach(c => {
+      const b = before.get(c.dataset.catId);
+      if (!b) return;
+      const a = c.getBoundingClientRect();
+      const dx = b.left - a.left;
+      const dy = b.top - a.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+
+      c.style.transition = 'none';
+      c.style.transform = `translate(${dx}px, ${dy}px)`;
+      void c.offsetWidth;
+      c.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
+      c.style.transform = 'translate(0px, 0px)';
+    });
+
+    // Also FLIP the placeholder (invisible but keeps the slot moving smoothly)
+    {
+      const a = catDrag.placeholder.getBoundingClientRect();
+      const dx = placeholderBefore.left - a.left;
+      const dy = placeholderBefore.top - a.top;
+      if (Math.abs(dx) >= 0.5 || Math.abs(dy) >= 0.5) {
+        catDrag.placeholder.style.transition = 'none';
+        catDrag.placeholder.style.transform = `translate(${dx}px, ${dy}px)`;
+        void catDrag.placeholder.offsetWidth;
+        catDrag.placeholder.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
+        catDrag.placeholder.style.transform = 'translate(0px, 0px)';
+      }
+    }
+
+    catDrag.changed = true;
+  }
+
+  function restoreCardFromDrag(card, placeholder) {
+    // Capture floating card's visual position
+    const floatingRect = card.getBoundingClientRect();
+
+    // Put card into grid at placeholder's slot, remove placeholder
+    if (placeholder && placeholder.parentNode) {
+      placeholder.parentNode.insertBefore(card, placeholder);
+      placeholder.parentNode.removeChild(placeholder);
+    }
+
+    // Clear floating styles
+    card.style.position = '';
+    card.style.left = '';
+    card.style.top = '';
+    card.style.width = '';
+    card.style.height = '';
+    card.style.zIndex = '';
+    card.style.pointerEvents = '';
+    card.classList.remove('dragging');
+
+    // FLIP the card from its floating position to its new grid position
+    const gridRect = card.getBoundingClientRect();
+    const dx = floatingRect.left - gridRect.left;
+    const dy = floatingRect.top - gridRect.top;
+    if (Math.abs(dx) >= 0.5 || Math.abs(dy) >= 0.5) {
+      card.style.transition = 'none';
+      card.style.transform = `translate(${dx}px, ${dy}px)`;
+      void card.offsetWidth;
+      card.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
+      card.style.transform = 'translate(0px, 0px)';
+    }
+  }
+
+  async function onCategoryPointerUp() {
+    document.removeEventListener('pointermove', onCategoryPointerMove);
+    document.removeEventListener('pointerup', onCategoryPointerUp);
+    document.removeEventListener('pointercancel', onCategoryPointerUp);
+    rafPending = false;
+
+    if (!catDrag) return;
+    const { card, placeholder, changed } = catDrag;
+    catDrag = null;
+
+    restoreCardFromDrag(card, placeholder);
+
+    // Clear all FLIP inline styles after animations finish
+    setTimeout(() => {
+      $$('.cat-card').forEach(el => {
+        el.style.transition = '';
+        el.style.transform = '';
+      });
+    }, 280);
+
+    if (!changed) return;
+    try {
+      for (const c of state.categories) {
+        await Categories.put(c);
+      }
+    } catch (e) {
+      console.error('Failed to persist category order:', e);
+    }
+    toast('Categories reordered');
+  }
+
+  function cancelCategoryDrag() {
+    document.removeEventListener('pointermove', onCategoryPointerMove);
+    document.removeEventListener('pointerup', onCategoryPointerUp);
+    document.removeEventListener('pointercancel', onCategoryPointerUp);
+    rafPending = false;
+
+    if (catDrag) {
+      restoreCardFromDrag(catDrag.card, catDrag.placeholder);
+      catDrag = null;
+    }
+    $$('.cat-card').forEach(el => {
+      el.style.transition = '';
+      el.style.transform = '';
+    });
+  }
+
+  async function addCategoryFlow() {
+    const res = await openDialog({
+      title: 'New category',
+      body: `<input data-dialog-field="name" type="text" maxlength="40" placeholder="Category name"
+                    class="w-full h-10 px-3 rounded-xl border border-slate-200 text-[13px] text-slate-800 focus:outline-none focus:border-slate-400">`,
+      confirmLabel: 'Create'
+    });
+    if (!res || !res.name || !res.name.trim()) return;
+
+    const name = res.name.trim();
+    if (state.categories.some(c => c.name.toLowerCase() === name.toLowerCase())) {
+      toast('A category with that name already exists.', 'error');
+      return;
+    }
+        await Categories.put({ id: uid('c'), name: name, icon: 'folder', isDefault: false, createdAt: Date.now(), order: nextCategoryOrder() });
+    await refreshData();
+    render();
+    toast('Category created');
+  }
+
+  async function renameCategoryFlow(id) {
+    const cat = state.categories.find(c => c.id === id);
+    if (!cat) return;
+    if (cat.isDefault) { toast('Default categories cannot be renamed.', 'error'); return; }
+
+    const res = await openDialog({
+      title: 'Rename category',
+      body: `<input data-dialog-field="name" type="text" maxlength="40" value="${esc(cat.name)}"
+                    class="w-full h-10 px-3 rounded-xl border border-slate-200 text-[13px] text-slate-800 focus:outline-none focus:border-slate-400">`,
+      confirmLabel: 'Save'
+    });
+    if (!res || !res.name || !res.name.trim()) return;
+
+    const name = res.name.trim();
+    if (state.categories.some(c => c.id !== id && c.name.toLowerCase() === name.toLowerCase())) {
+      toast('A category with that name already exists.', 'error');
+      return;
+    }
+    cat.name = name;
+    await Categories.put(cat);
+    await refreshData();
+    render();
+    toast('Category renamed');
+  }
+
+  async function deleteCategoryFlow(id) {
+    const cat = state.categories.find(c => c.id === id);
+    if (!cat) return;
+    if (cat.isDefault) { toast('Default categories cannot be deleted.', 'error'); return; }
+
+    const affected = state.files.filter(f => f.categoryId === id).length;
+    const others = sortedCategories().filter(c => c.id !== id);
+
+    let body = `<p class="text-[12.5px] text-slate-500 leading-relaxed">${
+      affected
+        ? `This category contains ${affected} file${affected > 1 ? 's' : ''}. Choose where to move ${affected > 1 ? 'them' : 'it'} before deleting.`
+        : 'This category has no files. It will be removed permanently.'
+    }</p>`;
+
+    if (affected) {
+      body += `<select data-dialog-field="target"
+                       class="mt-3 w-full h-10 pl-3 pr-8 rounded-xl border border-slate-200 text-[13px] text-slate-800 bg-white focus:outline-none focus:border-slate-400">
+                 ${others.map(c => `<option value="${esc(c.id)}" ${c.id === 'others' ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+               </select>`;
+    }
+
+    const res = await openDialog({
+      title: `Delete "${cat.name}"?`,
+      body: body,
+      confirmLabel: 'Delete',
+      danger: true
+    });
+    if (!res) return;
+
+    const target = (res && res.target) ? res.target : 'others';
+
+    if (affected) {
+      const moving = state.files.filter(f => f.categoryId === id);
+      for (const f of moving) {
+        try {
+          const rec = await Files.get(f.id);
+          if (rec) { rec.categoryId = target; await Files.put(rec); }
+        } catch (e) { console.error(e); }
+      }
+    }
+
+    await Categories.del(id);
+    if (state.filesCategory === id) state.filesCategory = null;
+    await refreshData();
+    render();
+    toast('Category deleted');
+  }
+
+  /* ============================================================
+     MULTI-SELECT
+     ============================================================ */
+  async function deleteSelected() {
+    const ids = Array.from(state.selection);
+    if (!ids.length) { toast('No files selected.', 'error'); return; }
+
+    const ok = await openDialog({
+      title: `Delete ${ids.length} file${ids.length > 1 ? 's' : ''}?`,
+      message: 'The selected files will be permanently removed from this device.',
+      confirmLabel: 'Delete',
+      danger: true
+    });
+    if (!ok) return;
+
+    for (const id of ids) {
+      try { await Files.del(id); } catch (e) { console.error(e); }
+    }
+    state.selection.clear();
+    state.selectionMode = false;
+    await refreshData();
+    await refreshStorageEstimate();
+    render();
+    toast(ids.length + ' file' + (ids.length > 1 ? 's' : '') + ' deleted');
+  }
+
+  /* ============================================================
+     SETTINGS / STORAGE
+     ============================================================ */
+  function renderSettings() {
+    const files = state.files;
+    const totalSize = files.reduce((s, f) => s + (f.size || 0), 0);
+    const counts = { pdf: 0, excel: 0, word: 0, image: 0, other: 0 };
+    files.forEach(f => {
+      const k = kindOf(f);
+      if (counts[k] !== undefined) counts[k]++; else counts.other++;
+    });
+
+    const quota = state.storage.quota;
+    const usage = state.storage.usage;
+
+    $('#settingsPanel').innerHTML = `
+      <div class="w-10 h-1 rounded-full bg-slate-200 mx-auto mt-2.5"></div>
+      <div class="px-5 pt-4 pb-6">
+        <div class="flex items-center justify-between">
+          <h2 class="text-[15px] font-semibold text-slate-900">Settings</h2>
+          <button data-action="close-settings"
+                  class="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 active:scale-95 transition">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <p class="mt-5 text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Storage information</p>
+        <div class="mt-2 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+          ${infoRow('Total files', String(files.length))}
+          ${infoRow('Total size', formatBytes(totalSize))}
+          ${infoRow('PDF files', String(counts.pdf))}
+          ${infoRow('Spreadsheets', String(counts.excel))}
+          ${infoRow('Images', String(counts.image))}
+          ${infoRow('Other files', String(counts.word + counts.other))}
+        </div>
+
+        <div class="mt-3 rounded-xl bg-slate-50 border border-slate-200 p-3.5">
+          <p class="text-[12px] font-medium text-slate-700">Browser storage estimate</p>
+          <p class="mt-1 text-[11.5px] text-slate-500 leading-relaxed">
+            ${quota ? `Quota ≈ ${formatBytes(quota)} · Used ≈ ${formatBytes(usage)}` : 'Storage estimate is not available in this browser.'}
+          </p>
+          <p class="mt-2 text-[11px] text-slate-400 leading-relaxed">
+            FileVault stores everything inside your browser. Data can still be cleared by you, by the browser,
+            or when clearing site data. Keep a backup of important files.
+          </p>
+          <button data-action="request-persist"
+                  class="mt-3 w-full h-9 rounded-lg bg-white border border-slate-200 text-[12.5px] font-medium text-slate-700 active:scale-[0.99] transition">
+            ${state.storage.persisted ? 'Persistent storage is enabled' : 'Request persistent storage'}
+          </button>
+        </div>
+
+        <p class="mt-5 text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Backup</p>
+        <div class="mt-2 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+          <button data-action="export-backup" class="w-full flex items-center gap-3 px-3.5 py-3 active:bg-slate-50 transition text-left">
+            <i data-lucide="archive" class="w-4 h-4 text-slate-400"></i>
+            <span class="text-[13px] font-medium text-slate-700">Export backup (.zip)</span>
+          </button>
+          <button data-action="import-backup" class="w-full flex items-center gap-3 px-3.5 py-3 active:bg-slate-50 transition text-left">
+            <i data-lucide="upload-cloud" class="w-4 h-4 text-slate-400"></i>
+            <span class="text-[13px] font-medium text-slate-700">Restore backup</span>
+          </button>
+        </div>
+        <input id="backupInput" type="file" accept=".zip,application/zip" class="hidden">
+
+        <p class="mt-5 text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Danger zone</p>
+        <div class="mt-2 rounded-xl border border-slate-200 overflow-hidden">
+          <button data-action="clear-all" class="w-full flex items-center gap-3 px-3.5 py-3 active:bg-red-50 transition text-left">
+            <i data-lucide="trash-2" class="w-4 h-4 text-red-500"></i>
+            <span class="text-[13px] font-medium text-red-600">Clear all data</span>
+          </button>
+        </div>
+
+        <p class="mt-5 text-[11px] font-semibold text-slate-400 uppercase tracking-wide">App information</p>
+        <div class="mt-2 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+          ${infoRow('App', 'FileVault')}
+          ${infoRow('Version', '1.0.0')}
+          ${infoRow('Storage', 'IndexedDB (local)')}
+        </div>
+        <p class="mt-3 text-[11px] text-slate-400 leading-relaxed">
+          FileVault is an offline-first personal document locker. Nothing is uploaded anywhere —
+          all files stay on this device.
+        </p>
+      </div>`;
+
+    refreshIcons();
+  }
+
+  function openSettings() {
+    renderSettings();
+    clearTimeout(settingsTimer);
+    const modal = $('#settingsModal');
+    modal.classList.remove('hidden');
+    twoFrames(() => $('#settingsPanel').classList.remove('translate-y-full'));
+    updateBodyLock();
+  }
+  function closeSettings() {
+    $('#settingsPanel').classList.add('translate-y-full');
+    clearTimeout(settingsTimer);
+    settingsTimer = setTimeout(() => {
+      $('#settingsModal').classList.add('hidden');
+      updateBodyLock();
+    }, 300);
+  }
+
+  async function exportBackup() {
+    if (typeof JSZip === 'undefined') {
+      toast('Backup library unavailable (offline?).', 'error');
+      return;
+    }
+    try {
+      toast('Preparing backup…');
+      const all = await Files.all();
+      const zip = new JSZip();
+      const meta = [];
+
+      for (const f of all) {
+        const path = 'files/' + f.id + '.' + (f.ext || 'bin');
+        if (f.blob) zip.file(path, f.blob);
+        meta.push({
+          id: f.id,
+          name: f.name,
+          type: f.type,
+          ext: f.ext,
+          size: f.size,
+          uploadedAt: f.uploadedAt,
+          categoryId: f.categoryId,
+          description: f.description || '',
+          favourite: !!f.favourite,
+          path: path
+        });
+      }
+
+      zip.file('metadata.json', JSON.stringify({
+        app: 'FileVault',
+        version: 1,
+        exportedAt: Date.now(),
+        categories: state.categories,
+        files: meta
+      }, null, 2));
+
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 1 } });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = 'filevault-backup-' + stamp + '.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+      toast('Backup exported');
+    } catch (e) {
+      console.error(e);
+      toast('Backup failed.', 'error');
+    }
+  }
+
+  async function importBackup(file) {
+    if (typeof JSZip === 'undefined') {
+      toast('Backup library unavailable (offline?).', 'error');
+      return;
+    }
+    try {
+      toast('Restoring backup…');
+      const zip = await JSZip.loadAsync(file);
+      const metaEntry = zip.file('metadata.json');
+      if (!metaEntry) { toast('Invalid backup file.', 'error'); return; }
+
+      const meta = JSON.parse(await metaEntry.async('string'));
+      if (!meta || !Array.isArray(meta.files)) { toast('Invalid backup file.', 'error'); return; }
+
+      // Restore categories
+      for (const c of (meta.categories || [])) {
+        if (!c || !c.id) continue;
+        const exists = state.categories.some(x => x.id === c.id) ||
+                       state.categories.some(x => x.name.toLowerCase() === String(c.name || '').toLowerCase());
+        if (!exists) {
+          await Categories.put({
+            id: c.id,
+            name: c.name || 'Untitled',
+            icon: c.icon || 'folder',
+            isDefault: !!c.isDefault,
+            createdAt: c.createdAt || Date.now()
+          });
+        }
+      }
+      await refreshData();
+
+      let restored = 0;
+      for (const m of meta.files) {
+        try {
+          const entry = zip.file(m.path);
+          if (!entry) continue;
+          const blob = await entry.async('blob');
+
+          let categoryId = m.categoryId;
+          if (!state.categories.some(c => c.id === categoryId)) categoryId = 'others';
+
+          await Files.put({
+            id: uid('f'),
+            name: m.name || 'Untitled',
+            type: m.type || '',
+            ext: m.ext || '',
+            size: blob.size,
+            uploadedAt: m.uploadedAt || Date.now(),
+            categoryId: categoryId,
+            description: m.description || '',
+            favourite: !!m.favourite,
+            blob: blob
+          });
+          restored++;
+        } catch (err) {
+          console.error('Restore item failed:', err);
+        }
+      }
+
+      await refreshData();
+      await refreshStorageEstimate();
+      render();
+      toast(restored + ' file' + (restored > 1 ? 's' : '') + ' restored');
+    } catch (e) {
+      console.error(e);
+      toast('Restore failed — invalid backup.', 'error');
+    }
+  }
+
+  async function requestPersistent() {
+    try {
+      if (!navigator.storage || !navigator.storage.persist) {
+        toast('Persistent storage is not supported here.', 'error');
+        return;
+      }
+      const granted = await navigator.storage.persist();
+      await refreshStorageEstimate();
+      renderSettings();
+      toast(granted ? 'Persistent storage enabled' : 'Persistent storage was denied', granted ? 'success' : 'error');
+    } catch (e) {
+      console.error(e);
+      toast('Could not request persistent storage.', 'error');
+    }
+  }
+
+  async function clearAllData() {
+    const ok = await openDialog({
+      title: 'Clear all data?',
+      message: 'Every stored file, category and preference will be permanently deleted from this device. This cannot be undone.',
+      confirmLabel: 'Delete everything',
+      danger: true
+    });
+    if (!ok) return;
+
+    try {
+      await Files.clear();
+      await Categories.clear();
+      await seedCategories();
+      state.selection.clear();
+      state.selectionMode = false;
+      state.filesCategory = null;
+      await refreshData();
+      await refreshStorageEstimate();
+      closeSettings();
+      render();
+      toast('All data cleared');
+    } catch (e) {
+      console.error(e);
+      toast('Could not clear data.', 'error');
+    }
+  }
+
+  /* ============================================================
+     GLOBAL EVENT HANDLERS
+     ============================================================ */
+
+  // ---- CLICKS ----
+  document.addEventListener('click', async function (e) {
+    if (suppressNextClick) { suppressNextClick = false; return; }
+    const el = e.target.closest('[data-action]');
+    if (!el) return;
+    const action = el.dataset.action;
+
+    switch (action) {
+
+      /* ---- navigation ---- */
+      case 'nav':
+        setScreen(el.dataset.nav);
+        break;
+
+      case 'goto-files':
+        state.filesCategory = null;
+        state.filesKind = 'all';
+        setScreen('files');
+        break;
+
+      case 'goto-files-search':
+        state.filesCategory = null;
+        state.filesKind = 'all';
+        setScreen('files');
+        setTimeout(() => { const s = $('#filesSearch'); if (s) s.focus(); }, 120);
+        break;
+
+      case 'goto-categories':
+        setScreen('categories');
+        break;
+
+      case 'open-category': {
+        if (state.reorderMode) break;
+        const id = el.dataset.id;
+        if (id) openCategory(id);
+        break;
+      }
+
+      case 'toggle-reorder':
+        if (state.reorderMode) cancelCategoryDrag();
+        state.reorderMode = !state.reorderMode;
+        render();
+        break;
+
+      case 'clear-category':
+        state.filesCategory = null;
+        render();
+        break;
+
+      /* ---- add sheet ---- */
+      case 'open-add':
+        openAddSheet();
+        break;
+      case 'close-add':
+        closeAddSheet();
+        break;
+      case 'browse':
+        $('#fileInput').click();
+        break;
+      case 'remove-pending': {
+        const tmp = el.dataset.tmp;
+        pendingFiles = pendingFiles.filter(p => p.tmpId !== tmp);
+        renderPending();
+        break;
+      }
+      case 'save-files':
+        await savePendingFiles();
+        break;
+
+      /* ---- file rows ---- */
+      case 'file-tap': {
+        const id = el.dataset.fileId;
+        if (!id) break;
+        if (state.selectionMode) {
+          if (state.selection.has(id)) state.selection.delete(id);
+          else state.selection.add(id);
+          renderFilesList();
+          updateSelectBar();
+          updateFab();
+          if (state.screen === 'home') renderHome();
+          if (state.screen === 'favourites') renderFavouritesList();
+        } else {
+          openDetail(id);
+        }
+        break;
+      }
+
+      case 'toggle-fav': {
+        const id = el.dataset.id;
+        if (!id) break;
+        const icon = el.querySelector('i, svg');
+        if (icon) { icon.classList.add('pop'); setTimeout(() => icon.classList.remove('pop'), 300); }
+        await toggleFavourite(id, true);
+        break;
+      }
+
+      case 'file-menu': {
+        const id = el.dataset.id;
+        if (id) openFileActions(id);
+        break;
+      }
+
+      /* ---- files screen controls ---- */
+      case 'toggle-view': {
+        state.filesView = state.filesView === 'list' ? 'grid' : 'list';
+        lsSet('fv_view', state.filesView);
+        renderFiles();
+        break;
+      }
+      case 'open-sort':
+        openSortSheet('files');
+        break;
+      case 'open-fav-sort':
+        openSortSheet('fav');
+        break;
+
+      case 'install-accept': {
+        if (deferredInstallPrompt) {
+          deferredInstallPrompt.prompt();
+          try {
+            const result = await deferredInstallPrompt.userChoice;
+            if (result && result.outcome === 'accepted') {
+              // appinstalled listener handles cleanup
+            }
+          } catch (err) { /* ignore */ }
+          deferredInstallPrompt = null;
+          hideInstallBanner();
+        } else {
+          // iOS / no programmatic prompt available → just dismiss
+          setInstallDismissed();
+          hideInstallBanner();
+        }
+        break;
+      }
+
+      case 'install-dismiss':
+        setInstallDismissed();
+        hideInstallBanner();
+        break;
+
+      case 'toggle-select':
+        state.selectionMode = !state.selectionMode;
+        state.selection.clear();
+        renderFiles();
+        updateSelectBar();
+        updateFab();
+        break;
+
+      case 'cancel-select':
+        state.selectionMode = false;
+        state.selection.clear();
+        render();
+        break;
+
+      case 'delete-selected':
+        await deleteSelected();
+        break;
+
+      case 'set-kind':
+        state.filesKind = el.dataset.kind || 'all';
+        renderFiles();
+        break;
+
+      case 'clear-files-search':
+        state.filesQuery = '';
+        renderFiles();
+        setTimeout(() => { const s = $('#filesSearch'); if (s) s.focus(); }, 30);
+        break;
+
+      case 'clear-fav-search':
+        state.favQuery = '';
+        renderFavourites();
+        setTimeout(() => { const s = $('#favSearch'); if (s) s.focus(); }, 30);
+        break;
+
+      /* ---- detail modal ---- */
+      case 'close-detail':
+        closeDetail();
+        break;
+
+      case 'detail-open': {
+        const f = state.files.find(x => x.id === currentDetailId);
+        if (f) await handleOpen(f);
+        break;
+      }
+      case 'detail-download': {
+        const f = state.files.find(x => x.id === currentDetailId);
+        if (f) await downloadFile(f);
+        break;
+      }
+      case 'detail-share': {
+        const f = state.files.find(x => x.id === currentDetailId);
+        if (f) await shareFile(f);
+        break;
+      }
+      case 'detail-fav': {
+        if (currentDetailId) await toggleFavourite(currentDetailId, true);
+        break;
+      }
+      case 'detail-rename': {
+        const f = state.files.find(x => x.id === currentDetailId);
+        if (f) await renameFileFlow(f);
+        break;
+      }
+      case 'detail-category': {
+        const f = state.files.find(x => x.id === currentDetailId);
+        if (f) await changeCategoryFlow(f);
+        break;
+      }
+      case 'detail-delete': {
+        const f = state.files.find(x => x.id === currentDetailId);
+        if (f) await deleteFileFlow(f);
+        break;
+      }
+
+      /* ---- action sheet ---- */
+      case 'sheet-item': {
+        const idx = parseInt(el.dataset.index, 10);
+        const item = sheetActions[idx];
+        closeSheet();
+        if (item && typeof item.fn === 'function') {
+          setTimeout(() => item.fn(), 60);
+        }
+        break;
+      }
+      case 'close-sheet':
+        closeSheet();
+        break;
+
+      /* ---- categories ---- */
+      case 'add-category':
+        await addCategoryFlow();
+        break;
+      case 'category-menu':
+        openCategoryActions(el.dataset.id);
+        break;
+
+      /* ---- settings ---- */
+      case 'open-settings':
+        openSettings();
+        break;
+      case 'close-settings':
+        closeSettings();
+        break;
+      case 'request-persist':
+        await requestPersistent();
+        break;
+      case 'export-backup':
+        await exportBackup();
+        break;
+      case 'import-backup':
+        $('#backupInput').click();
+        break;
+      case 'clear-all':
+        await clearAllData();
+        break;
+
+      /* ---- preview ---- */
+      case 'close-preview':
+        closePreview();
+        break;
+      case 'preview-download': {
+        const id = el.dataset.id;
+        const f = id ? state.files.find(x => x.id === id) : null;
+        if (f) await downloadFile(f);
+        break;
+      }
+    }
+  });
+
+  // ---- INPUT (delegated) ----
+  document.addEventListener('input', function (e) {
+    const t = e.target;
+
+    if (t.id === 'filesSearch') {
+      state.filesQuery = t.value;
+      const clearBtn = $('#filesSearchClear');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !t.value);
+      renderFilesList();
+      return;
+    }
+
+    if (t.id === 'favSearch') {
+      state.favQuery = t.value;
+      const clearBtn = $('#favSearchClear');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !t.value);
+      renderFavouritesList();
+      return;
+    }
+
+    if (t.dataset && t.dataset.tmp && t.dataset.field) {
+      const p = pendingFiles.find(x => x.tmpId === t.dataset.tmp);
+      if (!p) return;
+      if (t.dataset.field === 'name') p.name = t.value;
+      else if (t.dataset.field === 'description') p.description = t.value;
+    }
+  });
+
+  // ---- CHANGE (delegated) ----
+  document.addEventListener('change', function (e) {
+    const t = e.target;
+
+    if (t.id === 'fileInput') {
+      addPendingFiles(t.files);
+      t.value = '';
+      return;
+    }
+
+    if (t.id === 'backupInput') {
+      const file = t.files && t.files[0];
+      t.value = '';
+      if (file) importBackup(file);
+      return;
+    }
+
+    if (t.dataset && t.dataset.field === 'category' && t.dataset.tmp) {
+      const p = pendingFiles.find(x => x.tmpId === t.dataset.tmp);
+      if (p) p.categoryId = t.value;
+    }
+  });
+
+  // ---- Category drag-to-reorder ----
+  document.addEventListener('pointerdown', function (e) {
+    suppressNextClick = false;
+    if (state.screen !== 'categories' || !state.reorderMode) return;
+    const card = e.target.closest('[data-cat-id]');
+    if (!card) return;
+    if (e.target.closest('button')) return;
+    startCategoryDrag(e, card);
+  });
+
+
+  // ---- DRAG & DROP on upload area ----
+  (function bindDropzone() {
+    const drop = $('#addDrop');
+    if (!drop) return;
+
+    ['dragenter', 'dragover'].forEach(evt => {
+      drop.addEventListener(evt, function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        drop.classList.add('border-slate-400', 'bg-slate-100');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      drop.addEventListener(evt, function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        drop.classList.remove('border-slate-400', 'bg-slate-100');
+      });
+    });
+    drop.addEventListener('drop', function (e) {
+      const dt = e.dataTransfer;
+      if (dt && dt.files && dt.files.length) addPendingFiles(dt.files);
+    });
+  })();
+
+  // ---- Escape key closes overlays ----
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (!$('#previewModal').classList.contains('hidden')) { closePreview(); return; }
+    if (!$('#dialogModal').classList.contains('hidden')) { $('#dialogCancel').click(); return; }
+    if (!$('#sheetModal').classList.contains('hidden')) { closeSheet(); return; }
+    if (!$('#detailModal').classList.contains('hidden')) { closeDetail(); return; }
+    if (!$('#settingsModal').classList.contains('hidden')) { closeSettings(); return; }
+    if (!$('#addSheet').classList.contains('hidden')) { closeAddSheet(); return; }
+  });
+
+  // ---- Prevent default browser behaviour when dropping files outside the zone ----
+  ['dragover', 'drop'].forEach(evt => {
+    window.addEventListener(evt, function (e) {
+      if (e.target && e.target.closest && e.target.closest('#addDrop')) return;
+      e.preventDefault();
+    });
+  });
+
+  /* ============================================================
+     PWA — INSTALL BANNER & SERVICE WORKER
+     ============================================================ */
+  function isIOS() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+           (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function installBannerDismissed() {
+    try {
+      const raw = localStorage.getItem(INSTALL_DISMISS_KEY);
+      if (!raw) return false;
+      const t = parseInt(raw, 10);
+      return Date.now() - t < INSTALL_DISMISS_MS;
+    } catch (e) { return false; }
+  }
+
+  function setInstallDismissed() {
+    try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch (e) {}
+  }
+
+  function setBannerMode(mode) {
+    const sub = document.getElementById('installSubtitle');
+    const btn = document.getElementById('installAcceptBtn');
+    if (mode === 'ios') {
+      if (sub) sub.textContent = 'Tap Share then "Add to Home Screen"';
+      if (btn) btn.textContent = 'Got it';
+    } else {
+      if (sub) sub.textContent = 'Faster access, works offline';
+      if (btn) btn.textContent = 'Install';
+    }
+  }
+
+  function showInstallBanner() {
+    const b = document.getElementById('installBanner');
+    if (!b) return;
+    b.classList.remove('hidden');
+    refreshIcons();
+  }
+
+  function hideInstallBanner() {
+    const b = document.getElementById('installBanner');
+    if (b) b.classList.add('hidden');
+  }
+
+  function maybeShowInstallBanner() {
+    if (isStandalonePWA()) return;
+    if (installBannerDismissed()) return;
+    if (deferredInstallPrompt) {
+      setBannerMode('prompt');
+      showInstallBanner();
+    } else if (isIOS()) {
+      setBannerMode('ios');
+      showInstallBanner();
+    }
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    maybeShowInstallBanner();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    setInstallDismissed();
+    hideInstallBanner();
+    toast('FileVault installed');
+  });
+
+  /* ============================================================
+     BOOT
+     ============================================================ */
+  async function init() {
+    try {
+      db = await openDB();
+      await seedCategories();
+      await refreshData();
+      await refreshStorageEstimate();
+      render();
+    } catch (err) {
+      console.error(err);
+      document.body.innerHTML =
+        '<div class="p-8 text-center text-[13px] text-slate-600 leading-relaxed">' +
+        '<p class="text-[15px] font-semibold text-slate-800 mb-2">FileVault could not start</p>' +
+        '<p>' + esc(err && err.message ? err.message : 'Unknown error') + '</p>' +
+        '<p class="mt-3 text-[12px] text-slate-400">Try a modern browser with IndexedDB enabled.</p>' +
+        '</div>';
+    }
+  }
+
+  function bootPWA() {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(err => {
+        console.warn('SW registration failed:', err);
+      });
+    }
+    if (isIOS()) maybeShowInstallBanner();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => { init(); bootPWA(); });
+  } else {
+    init();
+    bootPWA();
+  }
+
+})();
+</script>
+</body>
+</html>

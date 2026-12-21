@@ -64,6 +64,13 @@
   }
   .fill-current { fill: currentColor; }
 
+  #addDrop.dragging {
+    border-color: #0f172a !important;
+    background-color: rgba(15, 23, 42, 0.04) !important;
+  }
+  #addDrop.dragging .upload-icon { animation: pulseUp 1s ease-in-out infinite; }
+  @keyframes pulseUp { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+
   .cat-card.reorder-active { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
   .cat-card.dragging {
     z-index: 50;
@@ -130,36 +137,34 @@
 <div id="addSheet" class="fixed inset-0 z-[60] hidden">
   <div class="absolute inset-0 bg-slate-900/40" data-action="close-add"></div>
   <div id="addPanel"
-       class="absolute inset-x-0 bottom-0 mx-auto w-full max-w-md md:max-w-2xl bg-white rounded-t-2xl shadow-sheet flex flex-col max-h-[92vh] translate-y-full transition-transform duration-300 ease-out">
-    <div class="flex items-center justify-between px-4 pt-4 pb-3 border-b border-slate-100 shrink-0">
-      <div>
-        <h2 class="text-[15px] font-semibold text-slate-900">Add Files</h2>
-        <p class="text-[11.5px] text-slate-500 mt-0.5">Stored only on this device</p>
+       class="absolute inset-x-0 bottom-0 mx-auto w-full max-w-md md:max-w-2xl bg-white rounded-t-3xl shadow-sheet flex flex-col max-h-[92vh] translate-y-full transition-transform duration-300 ease-out">
+    <div class="w-10 h-1 rounded-full bg-slate-200 mx-auto mt-2.5 shrink-0"></div>
+
+    <div class="flex items-center justify-between px-5 pt-3 pb-3 shrink-0">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="w-10 h-10 rounded-2xl bg-slate-900 flex items-center justify-center shrink-0">
+          <i data-lucide="upload-cloud" class="w-5 h-5 text-white"></i>
+        </span>
+        <div class="min-w-0">
+          <h2 class="text-[15px] font-semibold text-slate-900 leading-tight">Add Files</h2>
+          <p id="addSubtitle" class="text-[11.5px] text-slate-500 leading-tight mt-0.5 truncate">Stored only on this device</p>
+        </div>
       </div>
-      <button data-action="close-add" class="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 active:scale-95 transition">
+      <button data-action="close-add" aria-label="Close"
+              class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 active:scale-95 transition shrink-0">
         <i data-lucide="x" class="w-4 h-4"></i>
       </button>
     </div>
 
-    <div class="overflow-y-auto px-4 py-4 flex-1">
-      <div id="addDrop" class="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 px-4 py-7 text-center transition-colors">
-        <div class="w-11 h-11 mx-auto rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-xs">
-          <i data-lucide="upload" class="w-5 h-5 text-slate-500"></i>
-        </div>
-        <p class="mt-3 text-[13.5px] font-medium text-slate-800">Select a file from your device</p>
-        <p class="mt-1 text-[11.5px] text-slate-500 leading-relaxed">PDF, Excel, Word, Images and other file formats</p>
-        <button data-action="browse"
-          class="mt-3.5 inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-slate-900 text-white text-[13px] font-medium active:scale-95 transition shadow-sm">
-          <i data-lucide="folder-open" class="w-4 h-4"></i> Browse Files
-        </button>
-      </div>
+    <div class="overflow-y-auto px-5 pt-2 pb-4 flex-1">
+      <div id="addDrop"></div>
       <input id="fileInput" type="file" multiple class="hidden">
       <div id="pendingList" class="mt-4 space-y-3"></div>
     </div>
 
-    <div id="addFooter" class="px-4 py-3 border-t border-slate-100 hidden shrink-0">
+    <div id="addFooter" class="px-5 py-3 border-t border-slate-100 hidden shrink-0">
       <button data-action="save-files" id="saveBtn"
-        class="w-full h-11 rounded-xl bg-slate-900 text-white text-[13.5px] font-medium active:scale-[0.99] transition shadow-sm flex items-center justify-center gap-2">
+        class="w-full h-12 rounded-2xl bg-slate-900 text-white text-[13.5px] font-medium active:scale-[0.99] transition shadow-sm flex items-center justify-center gap-2 disabled:opacity-70 disabled:pointer-events-none">
         <i data-lucide="check" class="w-4 h-4"></i>
         <span id="saveLabel">Save Files</span>
       </button>
@@ -364,6 +369,35 @@
     const m = /\.([A-Za-z0-9]{1,12})$/.exec(String(name || ''));
     return m ? m[1].toLowerCase() : '';
   }
+
+    function autoCategory(name) {
+    const s = String(name || '').toLowerCase();
+    const rules = [
+      { cat: 'identity',  keys: ['aadhaar','aadhar','pan card','passport','driving license','driving licence','voter id','voter','id card','idcard','ration card','national id','ssn','nid','cnic'] },
+      { cat: 'financial', keys: ['invoice','receipt','bill','tax return','bank statement','salary slip','payslip','cheque','form 16','form16','itr','w-2','1099','loan','emi','credit card','account statement'] },
+      { cat: 'education', keys: ['certificate','degree','marksheet','transcript','diploma','resume','curriculum vitae','biodata','transfer certificate','hall ticket','admit card'] },
+      { cat: 'work',      keys: ['contract','agreement','offer letter','appointment letter','nda','non-disclosure','project report','presentation','proposal','quotation'] }
+    ];
+    for (const r of rules) {
+      if (r.keys.some(k => s.includes(k))) return r.cat;
+    }
+    return 'personal';
+  }
+
+  function uniqueNameForSave(baseName, ext) {
+    const taken = (n) => state.files.some(f =>
+      String(f.name || '').toLowerCase() === n.toLowerCase() &&
+      String(f.ext || '').toLowerCase() === String(ext || '').toLowerCase()
+    );
+    let name = baseName;
+    let i = 2;
+    while (taken(name)) {
+      name = `${baseName} (${i})`;
+      i++;
+    }
+    return { name, renamed: name !== baseName };
+  }
+
   function kindOf(file) {
     const ext = (file.ext || extOf(file.name) || '').toLowerCase();
     if (EXT_KIND[ext]) return EXT_KIND[ext];
@@ -533,6 +567,8 @@
   let currentDetailId = null;
   let previewURL = null;
   let toastTimer = null;
+  let addSheetTimer = null;
+  let savingInProgress = false;
   let sheetTimer = null;
   let dialogTimer = null;
   let detailTimer = null;
@@ -1429,6 +1465,7 @@
      ============================================================ */
   function openAddSheet() {
     pendingFiles = [];
+    clearTimeout(addSheetTimer);
     renderPending();
     const modal = $('#addSheet');
     modal.classList.remove('hidden');
@@ -1437,9 +1474,26 @@
     updateBodyLock();
   }
 
-  function closeAddSheet() {
+  async function closeAddSheet(force) {
+    if (savingInProgress) return;
+
+    if (!force && pendingFiles.length > 0) {
+      const count = pendingFiles.length;
+      const ok = await openDialog({
+        title: 'Discard pending files?',
+        message: `${count} file${count > 1 ? 's' : ''} haven’t been saved yet. Discard them?`,
+        confirmLabel: 'Discard',
+        cancelLabel: 'Keep',
+        danger: true
+      });
+      if (!ok) return;
+      pendingFiles = [];
+      renderPending();
+    }
+
     $('#addPanel').classList.add('translate-y-full');
-    setTimeout(() => {
+    clearTimeout(addSheetTimer);
+    addSheetTimer = setTimeout(() => {
       $('#addSheet').classList.add('hidden');
       updateBodyLock();
     }, 300);
@@ -1447,96 +1501,192 @@
 
   function pendingHTML(p) {
     const st = KIND_STYLE[kindOf({ name: p.file.name, ext: p.ext, type: p.file.type })];
+    const catName = categoryName(p.categoryId);
+    const expanded = !!p.expanded;
+    const safeName = esc(p.name || '');
+    const safeDesc = esc(p.description || '');
     return `
-      <div class="rounded-xl border border-slate-200 bg-white p-3" data-tmp="${esc(p.tmpId)}">
-        <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background:${st.bg}">
-            <i data-lucide="${st.icon}" class="w-4 h-4" style="color:${st.color}"></i>
-          </div>
-          <div class="min-w-0 flex-1">
-            <p class="text-[12.5px] font-medium text-slate-800 truncate">${esc(p.file.name)}</p>
-            <p class="text-[11px] text-slate-500 truncate">${formatBytes(p.file.size)} · ${esc(p.file.type || 'unknown type')}</p>
-          </div>
-          <button data-action="remove-pending" data-tmp="${esc(p.tmpId)}"
+      <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden" data-tmp="${esc(p.tmpId)}">
+        <div class="flex items-center gap-2 p-3">
+          <button data-action="toggle-expand" data-tmp="${esc(p.tmpId)}" aria-label="Toggle details"
+                  class="flex items-center gap-3 flex-1 min-w-0 text-left active:opacity-80 transition">
+            <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style="background:${st.bg}">
+              <i data-lucide="${st.icon}" class="w-[19px] h-[19px]" style="color:${st.color}"></i>
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-[13px] font-medium text-slate-800 truncate leading-tight">
+                ${safeName || p.file.name}${p.ext ? `<span class="text-slate-400 font-normal">.${esc(p.ext)}</span>` : ''}
+              </span>
+              <span class="flex items-center gap-1.5 mt-1 flex-wrap">
+                <span class="text-[11px] text-slate-500 tabular-nums">${formatBytes(p.file.size)}</span>
+                <span class="text-[11px] text-slate-300">·</span>
+                <span class="text-[11px] text-slate-500 truncate">${esc(catName)}</span>
+                ${p.autoCategory ? `<span class="h-[16px] px-1.5 rounded-md bg-slate-100 text-[9px] font-semibold uppercase tracking-wide text-slate-500 leading-[16px]">auto</span>` : ''}
+                ${p.isDuplicate ? `<span class="h-[16px] px-1.5 rounded-md bg-amber-100 text-[9px] font-semibold uppercase tracking-wide text-amber-700 leading-[16px]">duplicate</span>` : ''}
+              </span>
+            </span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform shrink-0 ${expanded ? 'rotate-180' : ''}"></i>
+          </button>
+          <button data-action="remove-pending" data-tmp="${esc(p.tmpId)}" aria-label="Remove"
                   class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 active:scale-90 transition shrink-0">
             <i data-lucide="x" class="w-4 h-4"></i>
           </button>
         </div>
-        <div class="mt-3 space-y-2">
-          <div>
-            <label class="block text-[10.5px] font-medium text-slate-400 mb-1 ml-0.5">Display name</label>
-            <input data-field="name" data-tmp="${esc(p.tmpId)}" type="text" value="${esc(p.name)}"
-                   placeholder="File name"
-                   class="w-full h-9 px-3 rounded-lg border border-slate-200 text-[12.5px] text-slate-800 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5">
+        ${expanded ? `
+          <div class="px-3 pb-3 pt-2 space-y-2.5 border-t border-slate-100">
+            <div>
+              <label class="block text-[10.5px] font-medium text-slate-400 mb-1 ml-0.5">Display name</label>
+              <input data-field="name" data-tmp="${esc(p.tmpId)}" type="text" value="${safeName}"
+                     placeholder="File name"
+                     class="w-full h-9 px-3 rounded-lg border border-slate-200 text-[12.5px] text-slate-800 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5">
+            </div>
+            <div>
+              <label class="block text-[10.5px] font-medium text-slate-400 mb-1 ml-0.5">Category</label>
+              <select data-field="category" data-tmp="${esc(p.tmpId)}"
+                      class="w-full h-9 pl-3 pr-8 rounded-lg border border-slate-200 text-[12.5px] text-slate-800 bg-white focus:outline-none focus:border-slate-400">
+                ${categoryOptions(p.categoryId)}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10.5px] font-medium text-slate-400 mb-1 ml-0.5">Note (optional)</label>
+              <input data-field="description" data-tmp="${esc(p.tmpId)}" type="text" value="${safeDesc}"
+                     placeholder="Add a short note"
+                     class="w-full h-9 px-3 rounded-lg border border-slate-200 text-[12.5px] text-slate-800 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5">
+            </div>
           </div>
-          <div>
-            <label class="block text-[10.5px] font-medium text-slate-400 mb-1 ml-0.5">Category</label>
-            <select data-field="category" data-tmp="${esc(p.tmpId)}"
-                    class="w-full h-9 pl-3 pr-8 rounded-lg border border-slate-200 text-[12.5px] text-slate-800 bg-white focus:outline-none focus:border-slate-400">
-              ${categoryOptions(p.categoryId)}
-            </select>
-          </div>
-          <div>
-            <label class="block text-[10.5px] font-medium text-slate-400 mb-1 ml-0.5">Description (optional)</label>
-            <input data-field="description" data-tmp="${esc(p.tmpId)}" type="text" value="${esc(p.description)}"
-                   placeholder="Add a short note"
-                   class="w-full h-9 px-3 rounded-lg border border-slate-200 text-[12.5px] text-slate-800 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5">
-          </div>
-        </div>
+        ` : ''}
       </div>`;
+  }
+
+  function renderDropzone() {
+    const el = $('#addDrop');
+    if (!el) return;
+    el.classList.remove('dragging');
+
+    if (pendingFiles.length > 0) {
+      el.className = 'rounded-2xl border border-dashed border-slate-300 bg-white transition';
+      el.innerHTML = `
+        <button data-action="browse"
+                class="w-full flex items-center gap-2.5 p-2.5 text-left active:bg-slate-50 rounded-2xl transition">
+          <span class="w-8 h-8 rounded-lg bg-slate-900 flex items-center justify-center shrink-0">
+            <i data-lucide="plus" class="w-4 h-4 text-white"></i>
+          </span>
+          <span class="text-[12.5px] font-medium text-slate-700 flex-1">Add more files</span>
+          <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+        </button>`;
+    } else {
+      el.className = 'rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 px-5 py-8 text-center transition-all';
+      el.innerHTML = `
+        <div class="upload-icon w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-slate-800 to-slate-900 flex items-center justify-center shadow-lg2">
+          <i data-lucide="upload-cloud" class="w-6 h-6 text-white"></i>
+        </div>
+        <p class="mt-4 text-[14px] font-semibold text-slate-900">Drop files or tap to browse</p>
+        <p class="mt-1 text-[11.5px] text-slate-500 leading-relaxed">Your files stay private on this device</p>
+        <div class="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+          <span class="h-6 px-2 rounded-md bg-white border border-slate-200 text-[10px] font-medium text-slate-600 leading-6">PDF</span>
+          <span class="h-6 px-2 rounded-md bg-white border border-slate-200 text-[10px] font-medium text-slate-600 leading-6">DOC</span>
+          <span class="h-6 px-2 rounded-md bg-white border border-slate-200 text-[10px] font-medium text-slate-600 leading-6">XLS</span>
+          <span class="h-6 px-2 rounded-md bg-white border border-slate-200 text-[10px] font-medium text-slate-600 leading-6">IMG</span>
+          <span class="h-6 px-2 rounded-md bg-white border border-slate-200 text-[10px] font-medium text-slate-600 leading-6">TXT</span>
+        </div>
+        <button data-action="browse"
+          class="mt-4 inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-slate-900 text-white text-[13px] font-medium active:scale-95 transition shadow-sm">
+          <i data-lucide="folder-open" class="w-4 h-4"></i> Browse Files
+        </button>`;
+    }
+    refreshIcons();
   }
 
   function renderPending() {
     const list = $('#pendingList');
     const footer = $('#addFooter');
+    const subtitle = $('#addSubtitle');
+
+    renderDropzone();
+
     if (!pendingFiles.length) {
       list.innerHTML = '';
       footer.classList.add('hidden');
+      if (subtitle) subtitle.textContent = 'Stored only on this device';
     } else {
       footer.classList.remove('hidden');
       list.innerHTML = pendingFiles.map(pendingHTML).join('');
-      $('#saveLabel').textContent = 'Save ' + pendingFiles.length + ' file' + (pendingFiles.length > 1 ? 's' : '');
+      const count = pendingFiles.length;
+      const totalSize = pendingFiles.reduce((s, p) => s + (p.file.size || 0), 0);
+      if (subtitle) subtitle.textContent = `${count} file${count > 1 ? 's' : ''} ready · ${formatBytes(totalSize)}`;
+      $('#saveLabel').textContent = 'Save ' + count + ' file' + (count > 1 ? 's' : '');
     }
     refreshIcons();
   }
 
   function addPendingFiles(fileList) {
-    Array.from(fileList || []).forEach(file => {
+    const list = Array.from(fileList || []);
+    if (!list.length) return;
+
+    const wasEmpty = pendingFiles.length === 0;
+
+    list.forEach((file, idx) => {
       const rawExt = extOf(file.name);
       let base = rawExt ? file.name.slice(0, -(rawExt.length + 1)) : file.name;
       let ext = rawExt;
       if (!base) { base = file.name; ext = ''; }
+
+      const autoCat = autoCategory(base + (ext ? '.' + ext : ''));
+      const isDuplicate =
+        state.files.some(f =>
+          String(f.name || '').toLowerCase() === base.toLowerCase() &&
+          String(f.ext || '').toLowerCase() === ext.toLowerCase()) ||
+        pendingFiles.some(p =>
+          String(p.name || '').toLowerCase() === base.toLowerCase() &&
+          String(p.ext || '').toLowerCase() === ext.toLowerCase());
+
       pendingFiles.push({
         tmpId: uid('t'),
         file: file,
         name: base,
         ext: ext,
-        categoryId: 'personal',
-        description: ''
+        categoryId: autoCat,
+        description: '',
+        expanded: wasEmpty && idx === 0,
+        autoCategory: true,
+        isDuplicate: isDuplicate
       });
     });
     renderPending();
   }
 
   async function savePendingFiles() {
-    if (!pendingFiles.length) return;
+    if (!pendingFiles.length || savingInProgress) return;
+    savingInProgress = true;
 
     const btn = $('#saveBtn');
     const label = $('#saveLabel');
     const original = label.textContent;
     btn.disabled = true;
-    btn.classList.add('opacity-70');
     label.textContent = 'Saving…';
 
-    let ok = 0, failed = 0, quotaHit = false;
+    let ok = 0, failed = 0, renamed = 0, quotaHit = false;
+    const total = pendingFiles.length;
 
-    for (const p of pendingFiles) {
+    for (let i = 0; i < pendingFiles.length; i++) {
+      const p = pendingFiles[i];
+      if (total > 1) label.textContent = `Saving ${i + 1} of ${total}…`;
       try {
+        const rawName = (p.name || '').trim() || p.file.name;
+        let finalName = rawName;
+        const ext = (p.ext || '').toLowerCase();
+        if (ext && finalName.toLowerCase().endsWith('.' + ext)) {
+          finalName = finalName.slice(0, -(ext.length + 1));
+        }
+
+        const uniq = uniqueNameForSave(finalName, ext);
+        if (uniq.renamed) renamed++;
+
         const rec = {
           id: uid('f'),
-          name: (p.name || '').trim() || p.file.name,
+          name: uniq.name,
           type: p.file.type || '',
-          ext: p.ext || '',
+          ext: ext,
           size: p.file.size || 0,
           uploadedAt: Date.now(),
           categoryId: p.categoryId || 'others',
@@ -1556,7 +1706,7 @@
     }
 
     btn.disabled = false;
-    btn.classList.remove('opacity-70');
+    savingInProgress = false;
 
     if (ok === 0) {
       label.textContent = original;
@@ -1566,10 +1716,14 @@
 
     await refreshData();
     await refreshStorageEstimate();
-    closeAddSheet();
     pendingFiles = [];
+    closeAddSheet(true);
     render();
-    toast(ok + ' file' + (ok > 1 ? 's' : '') + ' saved' + (failed ? ' · ' + failed + ' failed' : ''));
+
+    let msg = `${ok} file${ok > 1 ? 's' : ''} saved`;
+    if (renamed > 0) msg += ` · ${renamed} renamed`;
+    if (failed > 0) msg += ` · ${failed} failed`;
+    toast(msg);
   }
 
   /* ============================================================
@@ -2693,6 +2847,12 @@
         renderPending();
         break;
       }
+      case 'toggle-expand': {
+        const tmp = el.dataset.tmp;
+        const p = pendingFiles.find(x => x.tmpId === tmp);
+        if (p) { p.expanded = !p.expanded; renderPending(); }
+        break;
+      }
       case 'save-files':
         await savePendingFiles();
         break;
@@ -2945,7 +3105,11 @@
 
     if (t.dataset && t.dataset.field === 'category' && t.dataset.tmp) {
       const p = pendingFiles.find(x => x.tmpId === t.dataset.tmp);
-      if (p) p.categoryId = t.value;
+      if (p) {
+        p.categoryId = t.value;
+        p.autoCategory = false;
+        renderPending();
+      }
     }
   });
 
@@ -2969,14 +3133,14 @@
       drop.addEventListener(evt, function (e) {
         e.preventDefault();
         e.stopPropagation();
-        drop.classList.add('border-slate-400', 'bg-slate-100');
+        drop.classList.add('dragging');
       });
     });
     ['dragleave', 'drop'].forEach(evt => {
       drop.addEventListener(evt, function (e) {
         e.preventDefault();
         e.stopPropagation();
-        drop.classList.remove('border-slate-400', 'bg-slate-100');
+        drop.classList.remove('dragging');
       });
     });
     drop.addEventListener('drop', function (e) {

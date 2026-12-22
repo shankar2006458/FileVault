@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#f8fafc">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -348,6 +348,43 @@
     do { v /= 1024; i++; } while (v >= 1024 && i < units.length - 1);
     return (v < 10 ? v.toFixed(1) : Math.round(v)) + ' ' + units[i];
   }
+    function dateBucketLabel(ts) {
+    if (!ts) return 'Unknown date';
+    const d = new Date(ts), now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const diff = Math.round((todayStart - dayStart) / 86400000);
+    if (diff === 0) return 'Today';
+    if (diff === 1) return 'Yesterday';
+    const opts = d.getFullYear() === now.getFullYear()
+      ? { month: 'short', day: 'numeric' }
+      : { month: 'short', day: 'numeric', year: 'numeric' };
+    return d.toLocaleDateString(undefined, opts);
+  }
+
+  function groupFilesByDate(list) {
+    const groups = [];
+    const index = new Map();
+    for (const f of list) {
+      let key;
+      if (!f.uploadedAt) {
+        key = 'unknown';
+      } else {
+        const d = new Date(f.uploadedAt);
+        key = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      }
+      if (!index.has(key)) {
+        const g = { key, label: dateBucketLabel(f.uploadedAt), files: [], totalSize: 0 };
+        index.set(key, g);
+        groups.push(g);
+      }
+      const grp = index.get(key);
+      grp.files.push(f);
+      grp.totalSize += (f.size || 0);
+    }
+    return groups;
+  }
+
   function formatDate(ts) {
     if (!ts) return '—';
     const d = new Date(ts), now = new Date();
@@ -429,27 +466,51 @@
            navigator.standalone === true;
   }
 
+  const MIME_BY_EXT = {
+    pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    csv: 'text/csv',
+    txt: 'text/plain',
+    md: 'text/markdown',
+    json: 'application/json',
+    xml: 'application/xml',
+    zip: 'application/zip',
+    rar: 'application/vnd.rar',
+    '7z': 'application/x-7z-compressed',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    bmp: 'image/bmp',
+    svg: 'image/svg+xml',
+    heic: 'image/heic',
+    avif: 'image/avif',
+    mp3: 'audio/mpeg',
+    m4a: 'audio/mp4',
+    wav: 'audio/wav',
+    mp4: 'video/mp4',
+    mov: 'video/quicktime',
+    mkv: 'video/x-matroska'
+  };
+
   function resolveMime(file) {
-    if (file.type) return file.type;
+    // Extension wins — the stored `file.type` is often empty or octet-stream,
+    // and the extension is what file managers & Android intent filters use anyway.
     const ext = (file.ext || extOf(file.name) || '').toLowerCase();
-    const MIME = {
-      pdf: 'application/pdf',
-      doc: 'application/msword',
-      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      xls: 'application/vnd.ms-excel',
-      xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      ppt: 'application/vnd.ms-powerpoint',
-      pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-      csv: 'text/csv',
-      txt: 'text/plain',
-      zip: 'application/zip',
-      rar: 'application/vnd.rar',
-      '7z': 'application/x-7z-compressed',
-      mp3: 'audio/mpeg',
-      mp4: 'video/mp4',
-      mov: 'video/quicktime'
-    };
-    return MIME[ext] || 'application/octet-stream';
+    if (ext && MIME_BY_EXT[ext]) return MIME_BY_EXT[ext];
+
+    // Fall back to the stored type, but ignore generic binary blobs
+    const t = (file.type || '').toLowerCase();
+    if (t && t !== 'application/octet-stream' && t !== 'binary/octet-stream' && t !== 'application/unknown') {
+      return file.type;
+    }
+    return 'application/octet-stream';
   }
 
   function updateBodyLock() {
@@ -574,6 +635,7 @@
   let detailTimer = null;
   let settingsTimer = null;
   let previewTimer = null;
+  let restoreInProgress = false;
   let deferredInstallPrompt = null;
   const INSTALL_DISMISS_KEY = 'fv_install_dismissed';
   const INSTALL_DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -694,6 +756,7 @@
       cancelBtn.textContent = opts.cancelLabel || 'Cancel';
       okBtn.className = 'flex-1 h-10 rounded-xl text-[13px] font-medium active:scale-[0.98] transition ' +
         (opts.danger ? 'bg-red-600 text-white' : 'bg-slate-900 text-white');
+      cancelBtn.classList.toggle('hidden', !!opts.hideCancel);
 
       clearTimeout(dialogTimer);
       modal.classList.remove('hidden');
@@ -1252,10 +1315,32 @@
         null,
         null
       );
-    } else if (state.filesView === 'grid') {
-      el.innerHTML = `<div class="grid grid-cols-2 gap-3 px-4 pb-4">${list.map(fileCardHTML).join('')}</div>`;
     } else {
-      el.innerHTML = `<div class="mx-4 mb-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">${list.map(fileRowHTML).join('')}</div>`;
+      const useGrouping = state.filesSort === 'recent';
+      const groups = useGrouping ? groupFilesByDate(list) : null;
+      const isGrid = state.filesView === 'grid';
+
+      if (useGrouping) {
+        el.innerHTML = `<div class="px-4 pb-4 space-y-4">${groups.map(g => `
+          <div>
+            <div class="flex items-center gap-2 mb-2 px-1">
+              <h3 class="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">${esc(g.label)}</h3>
+              <span class="flex-1 h-px bg-slate-200/80"></span>
+              <span class="text-[11px] font-medium text-slate-500 tabular-nums">${g.files.length} file${g.files.length === 1 ? '' : 's'}</span>
+              <span class="text-[13px] font-bold text-slate-400 leading-none">·</span>
+              <span class="text-[11px] font-medium text-slate-500 tabular-nums">${formatBytes(g.totalSize)}</span>
+            </div>
+            ${isGrid
+              ? `<div class="grid grid-cols-2 gap-3">${g.files.map(fileCardHTML).join('')}</div>`
+              : `<div class="rounded-2xl bg-white border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">${g.files.map(fileRowHTML).join('')}</div>`}
+          </div>`).join('')}</div>`;
+      } else {
+        if (isGrid) {
+          el.innerHTML = `<div class="grid grid-cols-2 gap-3 px-4 pb-4">${list.map(fileCardHTML).join('')}</div>`;
+        } else {
+          el.innerHTML = `<div class="mx-4 mb-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">${list.map(fileRowHTML).join('')}</div>`;
+        }
+      }
     }
     refreshIcons();
   }
@@ -1264,10 +1349,10 @@
      RENDER — CATEGORIES
      ============================================================ */
 
-    function categoryCardHTML(c) {
+  function categoryCardHTML(c) {
     const count = filesInCategory(c.id);
     return `
-      <div data-cat-id="${esc(c.id)}" data-action="open-category"
+      <div data-cat-id="${esc(c.id)}" data-id="${esc(c.id)}" data-action="open-category"
            class="cat-card rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs transition
                   ${state.reorderMode ? 'reorder-active' : 'active:scale-[0.98]'}
                   ${state.reorderMode ? '' : 'cursor-pointer'}">
@@ -1284,9 +1369,12 @@
                    <i data-lucide="more-vertical" class="w-4 h-4"></i>
                  </button>`)}
         </div>
-        <p class="mt-3 text-[13px] font-semibold text-slate-800 truncate leading-tight">${esc(c.name)}</p>
-        <p class="text-[11px] text-slate-400 mt-1 tabular-nums">${count} file${count === 1 ? '' : 's'}</p>
-      </div>`;
+      <p class="mt-3 text-[13px] font-semibold text-slate-800 truncate leading-tight">${esc(c.name)}</p>
+      <div class="mt-1 flex items-center justify-between gap-2">
+        <span class="text-[11px] text-slate-400 tabular-nums">${count} file${count === 1 ? '' : 's'}</span>
+        ${state.reorderMode ? '' : `<i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300 shrink-0"></i>`}
+      </div>
+    </div>`;
   }
 
   function renderCategoriesGrid() {
@@ -1434,7 +1522,23 @@
         null
       );
     } else {
-      el.innerHTML = `<div class="mb-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">${list.map(fileRowHTML).join('')}</div>`;
+      const useGrouping = state.favSort === 'recent';
+      if (useGrouping) {
+        const groups = groupFilesByDate(list);
+        el.innerHTML = `<div class="pb-4 space-y-4">${groups.map(g => `
+          <div>
+            <div class="flex items-center gap-2 mb-2 px-1">
+              <h3 class="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">${esc(g.label)}</h3>
+              <span class="flex-1 h-px bg-slate-200/80"></span>
+              <span class="text-[11px] font-medium text-slate-500 tabular-nums">${g.files.length} file${g.files.length === 1 ? '' : 's'}</span>
+              <span class="text-[13px] font-bold text-slate-400 leading-none">·</span>
+              <span class="text-[11px] font-medium text-slate-500 tabular-nums">${formatBytes(g.totalSize)}</span>
+            </div>
+            <div class="rounded-2xl bg-white border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">${g.files.map(fileRowHTML).join('')}</div>
+          </div>`).join('')}</div>`;
+      } else {
+        el.innerHTML = `<div class="mb-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">${list.map(fileRowHTML).join('')}</div>`;
+      }
     }
     refreshIcons();
   }
@@ -1830,10 +1934,8 @@
   }
 
   async function openWithSystemApps(file) {
-    // Only in installed PWA mode
     if (!isStandalonePWA()) return false;
-    // Only where the OS "Open with" sheet is exposed to the web
-    if (!navigator.share || !navigator.canShare) return false;
+    if (!navigator.share) return false;
 
     let blob;
     try { blob = await getBlob(file.id); } catch (e) { return false; }
@@ -1841,16 +1943,23 @@
 
     const f = new File([blob], fullFileName(file), { type: resolveMime(file) });
 
-    let canShare = false;
-    try { canShare = navigator.canShare({ files: [f] }); } catch (e) { canShare = false; }
-    if (!canShare) return false;
+    // Use canShare as a hint only — don't hard-gate. Android Chrome has known
+    // false-negatives here (especially with OOXML MIME types).
+    let canShareHint = true;
+    try {
+      if (navigator.canShare) canShareHint = navigator.canShare({ files: [f] });
+    } catch (e) { canShareHint = true; }
 
     try {
       await navigator.share({ files: [f], title: file.name });
-      return true; // sheet shown and an app chosen / content shared
+      return true; // sheet shown — user chose an app or cancelled
     } catch (e) {
-      if (e && e.name === 'AbortError') return true; // user cancelled → treat as handled
-      return false; // real failure → fall back to modal
+      if (e && e.name === 'AbortError') return true; // user cancelled → handled
+      // Real failure. If canShare also said "no", we truly can't share.
+      // If canShare said "yes" but share still threw, it's a platform quirk —
+      // surface the modal rather than silently downloading.
+      console.warn('navigator.share failed:', e, 'canShareHint:', canShareHint);
+      return false;
     }
   }
 
@@ -2520,76 +2629,157 @@
       const k = kindOf(f);
       if (counts[k] !== undefined) counts[k]++; else counts.other++;
     });
-
     const quota = state.storage.quota;
     const usage = state.storage.usage;
+    const starred = files.filter(f => f.favourite).length;
+    const catsCount = state.categories.length;
+
+    let pct = 0;
+    if (quota > 0 && totalSize > 0) {
+      pct = Math.max(2, Math.min(100, (totalSize / quota) * 100));
+    }
+    const ringLabel = quota > 0 ? Math.round(pct) + '%' : '—';
 
     $('#settingsPanel').innerHTML = `
       <div class="w-10 h-1 rounded-full bg-slate-200 mx-auto mt-2.5"></div>
+
       <div class="px-5 pt-4 pb-6">
         <div class="flex items-center justify-between">
-          <h2 class="text-[15px] font-semibold text-slate-900">Settings</h2>
-          <button data-action="close-settings"
-                  class="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 active:scale-95 transition">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-10 h-10 rounded-2xl bg-slate-900 flex items-center justify-center shrink-0">
+              <i data-lucide="settings" class="w-5 h-5 text-white"></i>
+            </span>
+            <div class="min-w-0">
+              <h2 class="text-[15px] font-semibold text-slate-900 leading-tight">Settings</h2>
+              <p class="text-[11px] text-slate-500 mt-0.5 truncate">Storage, backup &amp; data</p>
+            </div>
+          </div>
+          <button data-action="close-settings" aria-label="Close"
+                  class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 active:scale-95 transition shrink-0">
             <i data-lucide="x" class="w-4 h-4"></i>
           </button>
         </div>
 
-        <p class="mt-5 text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Storage information</p>
-        <div class="mt-2 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
-          ${infoRow('Total files', String(files.length))}
-          ${infoRow('Total size', formatBytes(totalSize))}
-          ${infoRow('PDF files', String(counts.pdf))}
-          ${infoRow('Spreadsheets', String(counts.excel))}
-          ${infoRow('Images', String(counts.image))}
-          ${infoRow('Other files', String(counts.word + counts.other))}
+        <!-- Storage hero -->
+        <div class="mt-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 text-white shadow-lg2 overflow-hidden">
+          <div class="p-4 pb-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-white/50">Storage used</span>
+              <span class="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-white/70">
+                <span class="w-1.5 h-1.5 rounded-full ${state.storage.persisted ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]' : 'bg-white/40'}"></span>
+                ${state.storage.persisted ? 'Persistent' : 'Session'}
+              </span>
+            </div>
+
+            <div class="mt-3 flex items-baseline gap-2">
+              <p class="text-[32px] font-semibold tabular-nums tracking-tight leading-none">${formatBytes(totalSize)}</p>
+              <p class="text-[12px] text-white/50 tabular-nums">of ${quota ? '~' + formatBytes(quota) : 'N/A'}</p>
+            </div>
+          </div>
+
+          <div class="px-4 pb-4">
+            <div class="h-2 rounded-full bg-white/10 overflow-hidden">
+              <div class="h-full rounded-full bg-gradient-to-r from-white to-slate-300 transition-all duration-500" style="width:${pct.toFixed(1)}%"></div>
+            </div>
+            <div class="mt-2 flex items-center justify-between text-[10.5px] text-white/45 tabular-nums">
+              <span>${ringLabel} used</span>
+              <span>${quota ? formatBytes(Math.max(0, quota - totalSize)) + ' free' : 'Estimate unavailable'}</span>
+            </div>
+          </div>
         </div>
 
-        <div class="mt-3 rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <p class="text-[12px] font-medium text-slate-700">Browser storage estimate</p>
+        <!-- Mini stat cards -->
+        <div class="mt-2.5 grid grid-cols-3 gap-2">
+          <div class="rounded-xl bg-gradient-to-br from-slate-900 to-slate-800 text-white px-3 py-2.5 shadow-sm">
+            <p class="text-[17px] font-semibold tabular-nums leading-none">${files.length}</p>
+            <p class="text-[10px] text-white/50 mt-1.5">Files</p>
+          </div>
+          <div class="rounded-xl bg-gradient-to-br from-slate-900 to-slate-800 text-white px-3 py-2.5 shadow-sm">
+            <p class="text-[17px] font-semibold tabular-nums leading-none">${catsCount}</p>
+            <p class="text-[10px] text-white/50 mt-1.5">Categories</p>
+          </div>
+          <div class="rounded-xl bg-gradient-to-br from-slate-900 to-slate-800 text-white px-3 py-2.5 shadow-sm">
+            <p class="text-[17px] font-semibold tabular-nums leading-none">${starred}</p>
+            <p class="text-[10px] text-white/50 mt-1.5">Starred</p>
+          </div>
+        </div>
+
+        <!-- Files by type -->
+        <p class="mt-5 text-[10.5px] font-semibold text-slate-400 uppercase tracking-wider px-1">By type</p>
+        <div class="mt-2 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden bg-white">
+          ${infoRow('PDF', String(counts.pdf))}
+          ${infoRow('Spreadsheets', String(counts.excel))}
+          ${infoRow('Documents', String(counts.word))}
+          ${infoRow('Images', String(counts.image))}
+          ${infoRow('Other', String(counts.other))}
+        </div>
+
+        <!-- Browser storage -->
+        <p class="mt-5 text-[10.5px] font-semibold text-slate-400 uppercase tracking-wider px-1">Browser storage</p>
+        <div class="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+          <p class="text-[12px] font-medium text-slate-700">Estimated usage</p>
           <p class="mt-1 text-[11.5px] text-slate-500 leading-relaxed">
             ${quota ? `Quota ≈ ${formatBytes(quota)} · Used ≈ ${formatBytes(usage)}` : 'Storage estimate is not available in this browser.'}
           </p>
-          <p class="mt-2 text-[11px] text-slate-400 leading-relaxed">
-            FileVault stores everything inside your browser. Data can still be cleared by you, by the browser,
-            or when clearing site data. Keep a backup of important files.
+          <p class="mt-2 text-[10.5px] text-slate-400 leading-relaxed">
+            FileVault stores everything inside your browser. Data can be cleared by you, by the browser, or when clearing site data.
           </p>
           <button data-action="request-persist"
-                  class="mt-3 w-full h-9 rounded-lg bg-white border border-slate-200 text-[12.5px] font-medium text-slate-700 active:scale-[0.99] transition">
+                  class="mt-3 w-full h-9 rounded-lg bg-white border border-slate-200 text-[12.5px] font-medium text-slate-700 active:scale-[0.99] transition flex items-center justify-center gap-1.5">
+            <i data-lucide="${state.storage.persisted ? 'shield-check' : 'shield'}" class="w-3.5 h-3.5"></i>
             ${state.storage.persisted ? 'Persistent storage is enabled' : 'Request persistent storage'}
           </button>
         </div>
 
-        <p class="mt-5 text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Backup</p>
-        <div class="mt-2 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
-          <button data-action="export-backup" class="w-full flex items-center gap-3 px-3.5 py-3 active:bg-slate-50 transition text-left">
-            <i data-lucide="archive" class="w-4 h-4 text-slate-400"></i>
-            <span class="text-[13px] font-medium text-slate-700">Export backup (.zip)</span>
+        <!-- Backup & restore -->
+        <p class="mt-5 text-[10.5px] font-semibold text-slate-400 uppercase tracking-wider px-1">Backup &amp; restore</p>
+        <div class="mt-2 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden bg-white">
+          <button data-action="export-backup" class="w-full flex items-center gap-3 px-3.5 py-3.5 active:bg-slate-50 transition text-left">
+            <span class="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center shrink-0">
+              <i data-lucide="archive" class="w-4 h-4 text-white"></i>
+            </span>
+            <span class="flex-1 min-w-0">
+              <span class="block text-[13px] font-medium text-slate-800 leading-tight">Export backup</span>
+              <span class="block text-[11px] text-slate-500 mt-0.5">Save all files as a ZIP archive</span>
+            </span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></i>
           </button>
-          <button data-action="import-backup" class="w-full flex items-center gap-3 px-3.5 py-3 active:bg-slate-50 transition text-left">
-            <i data-lucide="upload-cloud" class="w-4 h-4 text-slate-400"></i>
-            <span class="text-[13px] font-medium text-slate-700">Restore backup</span>
+          <button data-action="import-backup" class="w-full flex items-center gap-3 px-3.5 py-3.5 active:bg-slate-50 transition text-left">
+            <span class="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+              <i data-lucide="upload-cloud" class="w-4 h-4 text-slate-700"></i>
+            </span>
+            <span class="flex-1 min-w-0">
+              <span class="block text-[13px] font-medium text-slate-800 leading-tight">Restore backup</span>
+              <span class="block text-[11px] text-slate-500 mt-0.5">Import from a FileVault ZIP</span>
+            </span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></i>
           </button>
         </div>
-        <input id="backupInput" type="file" accept=".zip,application/zip" class="hidden">
+        <input id="backupInput" type="file" accept=".zip,application/zip,application/x-zip-compressed,application/octet-stream" class="hidden">
 
-        <p class="mt-5 text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Danger zone</p>
-        <div class="mt-2 rounded-xl border border-slate-200 overflow-hidden">
-          <button data-action="clear-all" class="w-full flex items-center gap-3 px-3.5 py-3 active:bg-red-50 transition text-left">
-            <i data-lucide="trash-2" class="w-4 h-4 text-red-500"></i>
-            <span class="text-[13px] font-medium text-red-600">Clear all data</span>
+        <!-- Danger zone -->
+        <p class="mt-5 text-[10.5px] font-semibold text-red-400 uppercase tracking-wider px-1">Danger zone</p>
+        <div class="mt-2 rounded-xl border border-red-200 overflow-hidden bg-white">
+          <button data-action="clear-all" class="w-full flex items-center gap-3 px-3.5 py-3.5 active:bg-red-50 transition text-left">
+            <span class="w-9 h-9 rounded-xl bg-red-50 flex items-center justify-center shrink-0">
+              <i data-lucide="trash-2" class="w-4 h-4 text-red-500"></i>
+            </span>
+            <span class="flex-1 min-w-0">
+              <span class="block text-[13px] font-medium text-red-600 leading-tight">Clear all data</span>
+              <span class="block text-[11px] text-red-400/80 mt-0.5">Erase files, categories &amp; settings</span>
+            </span>
           </button>
         </div>
 
-        <p class="mt-5 text-[11px] font-semibold text-slate-400 uppercase tracking-wide">App information</p>
-        <div class="mt-2 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+        <!-- App info -->
+        <p class="mt-5 text-[10.5px] font-semibold text-slate-400 uppercase tracking-wider px-1">App information</p>
+        <div class="mt-2 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden bg-white">
           ${infoRow('App', 'FileVault')}
           ${infoRow('Version', '1.0.0')}
           ${infoRow('Storage', 'IndexedDB (local)')}
         </div>
-        <p class="mt-3 text-[11px] text-slate-400 leading-relaxed">
-          FileVault is an offline-first personal document locker. Nothing is uploaded anywhere —
-          all files stay on this device.
+        <p class="mt-3 text-[10.5px] text-slate-400 leading-relaxed px-1">
+          FileVault is an offline-first personal document locker. Nothing is uploaded anywhere — all files stay on this device.
         </p>
       </div>`;
 
@@ -2615,18 +2805,24 @@
 
   async function exportBackup() {
     if (typeof JSZip === 'undefined') {
-      toast('Backup library unavailable (offline?).', 'error');
+      toast('Backup library unavailable — reconnect and try again.', 'error');
       return;
     }
     try {
       toast('Preparing backup…');
       const all = await Files.all();
+      if (!all.length) {
+        toast('No files to export.', 'error');
+        return;
+      }
+
       const zip = new JSZip();
       const meta = [];
+      let withBlob = 0;
 
       for (const f of all) {
         const path = 'files/' + f.id + '.' + (f.ext || 'bin');
-        if (f.blob) zip.file(path, f.blob);
+        if (f.blob) { zip.file(path, f.blob); withBlob++; }
         meta.push({
           id: f.id,
           name: f.name,
@@ -2649,7 +2845,13 @@
         files: meta
       }, null, 2));
 
-      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 1 } });
+      toast(`Packaging ${withBlob} file${withBlob !== 1 ? 's' : ''}…`);
+      const blob = await zip.generateAsync({
+        type: 'blob',
+        compression: 'DEFLATE',
+        compressionOptions: { level: 1 }
+      });
+
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       const stamp = new Date().toISOString().slice(0, 10);
@@ -2659,58 +2861,139 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 15000);
-      toast('Backup exported');
+
+      toast(`Backup exported (${withBlob} file${withBlob !== 1 ? 's' : ''}, ${formatBytes(blob.size)})`);
     } catch (e) {
       console.error(e);
-      toast('Backup failed.', 'error');
+      toast('Backup failed — ' + (e && e.message ? e.message : 'unknown error.'), 'error');
     }
   }
 
+  function fileSignature(name, ext, size) {
+    return String(name || '').toLowerCase() + '|' +
+           String(ext || '').toLowerCase() + '|' +
+           String(Number(size) || 0);
+  }
+
   async function importBackup(file) {
-    if (typeof JSZip === 'undefined') {
-      toast('Backup library unavailable (offline?).', 'error');
+    if (restoreInProgress) {
+      toast('Restore already in progress.', 'error');
       return;
     }
+    if (typeof JSZip === 'undefined') {
+      toast('Backup library unavailable — reconnect and try again.', 'error');
+      return;
+    }
+    if (!file) return;
+    if (file.size === 0) {
+      toast('The selected file is empty.', 'error');
+      return;
+    }
+
+    restoreInProgress = true;
+
     try {
-      toast('Restoring backup…');
-      const zip = await JSZip.loadAsync(file);
+      toast('Reading backup…');
+      let zip;
+      try {
+        zip = await JSZip.loadAsync(file);
+      } catch (e) {
+        console.error(e);
+        toast('Not a valid ZIP file.', 'error');
+        return;
+      }
+
       const metaEntry = zip.file('metadata.json');
-      if (!metaEntry) { toast('Invalid backup file.', 'error'); return; }
+      if (!metaEntry) {
+        toast('Not a FileVault backup — metadata missing.', 'error');
+        return;
+      }
 
-      const meta = JSON.parse(await metaEntry.async('string'));
-      if (!meta || !Array.isArray(meta.files)) { toast('Invalid backup file.', 'error'); return; }
+      let meta;
+      try {
+        meta = JSON.parse(await metaEntry.async('string'));
+      } catch (e) {
+        console.error(e);
+        toast('Backup metadata is corrupted.', 'error');
+        return;
+      }
 
-      // Restore categories
+      if (!meta || typeof meta !== 'object') {
+        toast('Invalid backup metadata.', 'error');
+        return;
+      }
+      if (meta.app && meta.app !== 'FileVault') {
+        toast('This backup is from a different app.', 'error');
+        return;
+      }
+      if (!Array.isArray(meta.files)) {
+        toast('Backup contains no file list.', 'error');
+        return;
+      }
+
+      // ---- Build signature set of files already on device ----
+      const existingSigs = new Set();
+      state.files.forEach(f => {
+        existingSigs.add(fileSignature(f.name, f.ext, f.size));
+      });
+
+      // ---- Restore categories (with order preserved) ----
+      let catsAdded = 0;
       for (const c of (meta.categories || [])) {
         if (!c || !c.id) continue;
         const exists = state.categories.some(x => x.id === c.id) ||
-                       state.categories.some(x => x.name.toLowerCase() === String(c.name || '').toLowerCase());
+                       state.categories.some(x => String(x.name || '').toLowerCase() === String(c.name || '').toLowerCase());
         if (!exists) {
-          await Categories.put({
+          const rec = {
             id: c.id,
             name: c.name || 'Untitled',
             icon: c.icon || 'folder',
             isDefault: !!c.isDefault,
             createdAt: c.createdAt || Date.now()
-          });
+          };
+          if (typeof c.order === 'number') rec.order = c.order;
+          await Categories.put(rec);
+          catsAdded++;
         }
       }
-      await refreshData();
+      if (catsAdded) await refreshData();
 
-      let restored = 0;
-      for (const m of meta.files) {
+      // ---- Restore files (skip duplicates) ----
+      const total = meta.files.length;
+      let restored = 0, duplicates = 0, skipped = 0, failed = 0, quotaHit = false;
+
+      for (let i = 0; i < total; i++) {
+        const m = meta.files[i];
         try {
-          const entry = zip.file(m.path);
-          if (!entry) continue;
-          const blob = await entry.async('blob');
+          if (!m || !m.path) { skipped++; continue; }
 
+          const entry = zip.file(m.path);
+          if (!entry) { skipped++; continue; }
+
+          const blob = await entry.async('blob');
+          if (!blob || blob.size === 0) { skipped++; continue; }
+
+          // ---- Duplicate check ----
+          const sig = fileSignature(m.name, m.ext, blob.size);
+          if (existingSigs.has(sig)) {
+            duplicates++;
+            continue;
+          }
+
+          // Ensure category exists; otherwise fall back
           let categoryId = m.categoryId;
           if (!state.categories.some(c => c.id === categoryId)) categoryId = 'others';
+
+          // Rebuild a sensible MIME so previews still work
+          let type = m.type || '';
+          if (!type) {
+            try { type = resolveMime({ ext: m.ext, name: m.name || 'file' }) || ''; } catch (e) { /* ignore */ }
+          }
 
           await Files.put({
             id: uid('f'),
             name: m.name || 'Untitled',
-            type: m.type || '',
+            type: type,
             ext: m.ext || '',
             size: blob.size,
             uploadedAt: m.uploadedAt || Date.now(),
@@ -2720,18 +3003,76 @@
             blob: blob
           });
           restored++;
+          existingSigs.add(sig);
+
+          if (total > 4 && (i + 1) % 5 === 0) {
+            toast(`Restoring ${i + 1} of ${total}…`);
+          }
         } catch (err) {
           console.error('Restore item failed:', err);
+          failed++;
+          if (err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED')) {
+            quotaHit = true;
+            break;
+          }
         }
       }
 
       await refreshData();
       await refreshStorageEstimate();
       render();
-      toast(restored + ' file' + (restored > 1 ? 's' : '') + ' restored');
+
+      // Refresh the settings panel with new counts (preserve scroll position)
+      const panel = $('#settingsPanel');
+      const scrollTop = panel ? panel.scrollTop : 0;
+      renderSettings();
+      if (panel) panel.scrollTop = scrollTop;
+
+      // ---- Restore summary modal ----
+      const rows = [];
+      const row = (label, value, color, icon) => `
+        <div class="flex items-center justify-between px-3.5 py-2.5 gap-3">
+          <span class="flex items-center gap-2 text-[12px] ${color ? 'text-' + color + '-600' : 'text-slate-500'}">
+            ${icon ? `<i data-lucide="${icon}" class="w-3.5 h-3.5"></i>` : ''}
+            ${label}
+          </span>
+          <span class="text-[13px] font-semibold tabular-nums ${color ? 'text-' + color + '-600' : 'text-slate-800'}">${value}</span>
+        </div>`;
+
+      rows.push(row('Total in backup', total, null, 'package'));
+      rows.push(row('Restored', restored, 'emerald', 'check-circle-2'));
+      if (duplicates) rows.push(row('Duplicates skipped', duplicates, 'amber', 'copy'));
+      if (skipped)    rows.push(row('Skipped', skipped, null, 'minus-circle'));
+      if (failed)     rows.push(row('Failed', failed, 'red', 'alert-circle'));
+
+      let title = 'Restore complete';
+      if (restored === 0 && duplicates > 0 && !failed && !skipped) title = 'Already up to date';
+      else if (restored === 0 && failed > 0) title = 'Restore finished with errors';
+      else if (restored === 0 && total === 0) title = 'Empty backup';
+      if (quotaHit) title = 'Storage full';
+
+      let note = '';
+      if (total === 0) {
+        note = '<p class="mt-3 text-[11.5px] text-slate-500 bg-slate-50 rounded-lg px-3 py-2 leading-relaxed">This backup file didn\'t contain any documents.</p>';
+      } else if (quotaHit) {
+        note = '<p class="mt-3 text-[11.5px] text-red-600 bg-red-50 rounded-lg px-3 py-2 leading-relaxed">Storage ran out mid-restore. Free up space and try again to add the remaining files.</p>';
+      } else if (restored === 0 && duplicates > 0) {
+        note = '<p class="mt-3 text-[11.5px] text-amber-700 bg-amber-50 rounded-lg px-3 py-2 leading-relaxed">All files from this backup are already on this device. Nothing new was added.</p>';
+      } else if (restored > 0 && (duplicates || skipped || failed)) {
+        note = '<p class="mt-3 text-[11.5px] text-slate-500 bg-slate-50 rounded-lg px-3 py-2 leading-relaxed">Your new files are ready in the Files tab.</p>';
+      }
+
+      await openDialog({
+        title: title,
+        body: `<div class="rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden bg-white">${rows.join('')}</div>${note}`,
+        confirmLabel: 'Done',
+        hideCancel: true
+      });
     } catch (e) {
       console.error(e);
-      toast('Restore failed — invalid backup.', 'error');
+      toast('Restore failed — ' + (e && e.message ? e.message : 'unknown error.'), 'error');
+    } finally {
+      restoreInProgress = false;
     }
   }
 
@@ -3238,6 +3579,76 @@
     toast('FileVault installed');
   });
 
+    /* ============================================================
+     KEYBOARD HANDLING (mobile bottom sheets)
+     ============================================================ */
+  function setupKeyboardHandling() {
+    if (!window.visualViewport) return;
+
+    const vv = window.visualViewport;
+    const sheetIds = ['addPanel', 'detailPanel', 'settingsPanel', 'sheetPanel'];
+
+    function isTypingElement(el) {
+      if (!el || !el.matches) return false;
+      return el.matches(
+        'input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"]'
+      );
+    }
+
+    function apply() {
+      const kbHeight = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      const isOpen = isTypingElement(document.activeElement) && kbHeight > 100;
+
+      sheetIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (isOpen) {
+          el.style.bottom = kbHeight + 'px';
+          el.style.maxHeight = (vv.height - 24) + 'px';
+        } else {
+          el.style.bottom = '';
+          el.style.maxHeight = '';
+        }
+      });
+
+      const dialogModal = document.getElementById('dialogModal');
+      if (dialogModal) {
+        if (isOpen) {
+          dialogModal.style.alignItems = 'flex-start';
+          dialogModal.style.paddingTop = (vv.offsetTop + 20) + 'px';
+        } else {
+          dialogModal.style.alignItems = '';
+          dialogModal.style.paddingTop = '';
+        }
+      }
+    }
+
+    vv.addEventListener('resize', apply);
+    vv.addEventListener('scroll', apply);
+    window.addEventListener('orientationchange', () => setTimeout(apply, 150));
+    document.addEventListener('focusin', () => setTimeout(apply, 120));
+    document.addEventListener('focusout', () => setTimeout(apply, 120));
+
+    // Scroll focused input into view after keyboard finishes animating in
+    document.addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (!t || !t.matches) return;
+      if (!isTypingElement(t)) return;
+      if (!t.closest('#addSheet, #detailModal, #settingsModal, #sheetModal, #dialogModal')) return;
+      setTimeout(() => {
+        try {
+          const rect = t.getBoundingClientRect();
+          if (rect.bottom > vv.height - 16 || rect.top < 16) {
+            t.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }
+        } catch (err) { /* ignore */ }
+      }, 350);
+    });
+
+    apply();
+  }
+
+
   /* ============================================================
      BOOT
      ============================================================ */
@@ -3265,6 +3676,7 @@
         console.warn('SW registration failed:', err);
       });
     }
+    setupKeyboardHandling();
     if (isIOS()) maybeShowInstallBanner();
   }
 

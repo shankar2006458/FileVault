@@ -1933,8 +1933,10 @@
     });
   }
 
-  async function openWithSystemApps(file) {
-    if (!isStandalonePWA()) return false;
+  async function openWithSystemApps(file, force) {
+    // Only in installed PWA mode, unless the caller explicitly forces it
+    // (mobile PDFs always need the OS chooser — iframe preview doesn't work there)
+    if (!force && !isStandalonePWA()) return false;
     if (!navigator.share) return false;
 
     let blob;
@@ -1943,8 +1945,6 @@
 
     const f = new File([blob], fullFileName(file), { type: resolveMime(file) });
 
-    // Use canShare as a hint only — don't hard-gate. Android Chrome has known
-    // false-negatives here (especially with OOXML MIME types).
     let canShareHint = true;
     try {
       if (navigator.canShare) canShareHint = navigator.canShare({ files: [f] });
@@ -1952,12 +1952,9 @@
 
     try {
       await navigator.share({ files: [f], title: file.name });
-      return true; // sheet shown — user chose an app or cancelled
+      return true;
     } catch (e) {
-      if (e && e.name === 'AbortError') return true; // user cancelled → handled
-      // Real failure. If canShare also said "no", we truly can't share.
-      // If canShare said "yes" but share still threw, it's a platform quirk —
-      // surface the modal rather than silently downloading.
+      if (e && e.name === 'AbortError') return true;
       console.warn('navigator.share failed:', e, 'canShareHint:', canShareHint);
       return false;
     }
@@ -1999,11 +1996,23 @@
 
     if (kind === 'image') { await openPreview(file, 'image'); return; }
     if (kind === 'text')  { await openPreview(file, 'text');  return; }
-    if (kind === 'pdf')   { await openPreview(file, 'pdf');   return; }
 
-    // Non-previewable (Excel, Word, ZIP, media, …): if we're running as an
-    // installed PWA and the OS can hand this file to compatible apps, show
-    // the native "Open using…" sheet instead of the "Preview not available" modal.
+    if (kind === 'pdf') {
+      // Desktop: inline iframe preview works (native PDF plugin renders it)
+      if (!isMobileDevice()) {
+        await openPreview(file, 'pdf');
+        return;
+      }
+      // Mobile: iframe-based PDF preview renders blank (iOS Safari + Android Chrome
+      // don't embed PDF viewers in iframes). Use the native share sheet instead,
+      // so the user can pick Google Drive PDF Viewer, Adobe Acrobat, Files, etc.
+      const opened = await openWithSystemApps(file, true);
+      if (opened) return;
+      openNotPreviewable(file);
+      return;
+    }
+
+    // Excel, Word, ZIP, media, etc.
     const opened = await openWithSystemApps(file);
     if (opened) return;
 
@@ -3514,6 +3523,11 @@
      ============================================================ */
   function isIOS() {
     return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+           (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function isMobileDevice() {
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   }
 
